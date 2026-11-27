@@ -1,12 +1,11 @@
 """Reply keyboardlar — barcha rollar uchun."""
 
-from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
 from bot.locales.loader import t
 
 
 def language_keyboard():
-    """Til tanlash (oddiy, inline ishlatamiz odatda)."""
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="🇺🇿 O'zbekcha")],
@@ -19,13 +18,14 @@ def language_keyboard():
 
 
 def phone_keyboard(tg_id: int):
-    """Telefon raqam so'rash."""
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(
-                text=t("share_phone_button", tg_id=tg_id),
-                request_contact=True,
-            )],
+            [
+                KeyboardButton(
+                    text=t("share_phone_button", tg_id=tg_id),
+                    request_contact=True,
+                )
+            ],
         ],
         resize_keyboard=True,
         one_time_keyboard=True,
@@ -41,18 +41,23 @@ def student_menu(tg_id: int):
                 KeyboardButton(text=t("btn_schedule", tg_id=tg_id)),
             ],
             [
+                KeyboardButton(text=t("btn_quests", tg_id=tg_id)),
+                KeyboardButton(text=t("btn_tests", tg_id=tg_id)),
+            ],
+            [
+                KeyboardButton(text=t("btn_rating", tg_id=tg_id)),
+                KeyboardButton(text=t("btn_daily_grades", tg_id=tg_id)),
+            ],
+            [
                 KeyboardButton(text=t("btn_attendance", tg_id=tg_id)),
                 KeyboardButton(text=t("btn_homework", tg_id=tg_id)),
             ],
             [
-                KeyboardButton(text=t("btn_rating", tg_id=tg_id)),
                 KeyboardButton(text=t("btn_achievements", tg_id=tg_id)),
-            ],
-            [
-                KeyboardButton(text=t("btn_daily_grades", tg_id=tg_id)),
                 KeyboardButton(text=t("btn_ai", tg_id=tg_id)),
             ],
             [
+                KeyboardButton(text=t("btn_how", tg_id=tg_id)),
                 KeyboardButton(text=t("btn_settings", tg_id=tg_id)),
             ],
         ],
@@ -78,6 +83,7 @@ def parent_menu(tg_id: int):
             ],
             [
                 KeyboardButton(text=t("btn_contact", tg_id=tg_id)),
+                KeyboardButton(text=t("btn_how", tg_id=tg_id)),
             ],
             [
                 KeyboardButton(text=t("btn_ai", tg_id=tg_id)),
@@ -110,6 +116,9 @@ def teacher_menu(tg_id: int):
             ],
             [
                 KeyboardButton(text=t("btn_ai", tg_id=tg_id)),
+                KeyboardButton(text=t("btn_how", tg_id=tg_id)),
+            ],
+            [
                 KeyboardButton(text=t("btn_settings", tg_id=tg_id)),
             ],
         ],
@@ -143,10 +152,11 @@ def admin_menu(tg_id: int):
             ],
             [
                 KeyboardButton(text=t("btn_sync", tg_id=tg_id)),
-                KeyboardButton(text=t("btn_settings", tg_id=tg_id)),
+                KeyboardButton(text=t("btn_how", tg_id=tg_id)),
             ],
             [
                 KeyboardButton(text=t("btn_broadcast", tg_id=tg_id)),
+                KeyboardButton(text=t("btn_settings", tg_id=tg_id)),
             ],
         ],
         resize_keyboard=True,
@@ -154,7 +164,6 @@ def admin_menu(tg_id: int):
 
 
 def get_menu_by_role(role: str, tg_id: int):
-    """Rolga qarab menyu qaytarish."""
     menus = {
         "student": student_menu,
         "parent": parent_menu,
