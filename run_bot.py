@@ -1,21 +1,32 @@
 """Maktab Telegram Bot — aiogram v3.
 
-Ishga tushirish:  python run_bot.py
-(Avval fayl nomi bot.py edi va bot/ paketi bilan to'qnashardi.)
+Ishga tushirish: python run_bot.py
 """
 
 import asyncio
 
-from bot.instance import bot, dp, log
 from bot.commands import setup_commands
-from bot.handlers import start, menu, admin, group, ai, student, parent, teacher, block_tracking
-from bot.scheduler import daily, daily_grades, weekly, monthly
+from bot.handlers import (
+    admin,
+    ai,
+    block_tracking,
+    group,
+    menu,
+    parent,
+    quests_and_tests,
+    start,
+    student,
+    teacher,
+)
+from bot.instance import bot, dp, log
+from bot.scheduler import daily, daily_grades, monthly, weekly
 from bot.utils.lang_mw import LangMiddleware
 
 dp.update.outer_middleware(LangMiddleware())
 
 dp.include_router(start.router)
 dp.include_router(menu.router)
+dp.include_router(quests_and_tests.router)
 dp.include_router(admin.router)
 dp.include_router(student.router)
 dp.include_router(parent.router)
@@ -26,8 +37,7 @@ dp.include_router(block_tracking.router)
 
 
 async def main():
-    log.info("🚀 Bot ishga tushmoqda...")
-
+    log.info("❄️ Bot ishga tushmoqda...")
     await bot.delete_webhook(drop_pending_updates=True)
 
     me = await bot.get_me()
