@@ -4,21 +4,24 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
-from aiogram import Router, F, Bot
+from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import CallbackQuery, Message
 
 from bot.config import ADMIN_TG_ID
 from bot.keyboards import inline
-from bot.locales.loader import t
 from bot.utils.btn_texts import variants
 from bot.utils.db_helpers import (
-    get_all_students, get_settings, get_rating, calc_student_stats,
-    get_schedule, get_monthly_points,
+    calc_student_stats,
+    get_all_students,
+    get_monthly_points,
+    get_rating,
+    get_schedule,
+    get_settings,
 )
-from bot.utils.helpers import now_tashkent, lesson_num, days_uz, today_uz
+from bot.utils.helpers import days_uz, lesson_num, now_tashkent, today_uz
 from bot.utils.role_guard import RoleIs
 
 log = logging.getLogger(__name__)
@@ -34,8 +37,6 @@ def _is_admin(message: Message) -> bool:
     return message.from_user.id == ADMIN_TG_ID
 
 
-# Locale fayllaridan avtomatik — reply.py dagi tugma bilan doim mos keladi,
-# va boshqa rol menyulari bilan matn to'qnashmaydi (avvalgi xato shu edi)
 STUDENTS_BTNS = variants("btn_admin_students")
 CLASSES_BTNS = variants("btn_admin_classes")
 STAFF_BTNS = variants("btn_admin_staff")
@@ -54,17 +55,18 @@ _ROLE = RoleIs("admin")
 
 
 def _format_full_rating(rating: list) -> str:
-    text = "🏆 <b>To'liq reyting</b>\n\n"
+    text = "🏆 <b>To'liq kompleks reyting</b>\n\n"
     medals = ["🥇", "🥈", "🥉"]
     for i, r in enumerate(rating):
-        prefix = medals[i] if i < 3 else f"{i+1}."
-        text += f"{prefix} {r['fullName']} — <b>{r['avg']}</b> ({r['count']} baho)\n"
+        prefix = medals[i] if i < 3 else f"{i + 1}."
+        text += (
+            f"{prefix} {r['fullName']} — <b>{r['totalPoints']} ball</b> "
+            f"(K:{r['dailyPoints']} B:{r['bsbPoints']} CH:{r['chsbPoints']} "
+            f"T:{r['questPoints']} Z:{r['quizPoints']})\n"
+        )
     return text
 
 
-# ============================================================
-# STATISTIKA
-# ============================================================
 @router.message(Command("statistika", "stats"), _ROLE)
 @router.message(F.text.in_(STATS_BTNS), _ROLE)
 async def admin_stats(message: Message):
@@ -82,21 +84,19 @@ async def admin_stats(message: Message):
         f"🏫 Maktab: <b>{s.get('schoolName', '—')}</b>\n\n"
     )
 
-    # Umumiy o'rtacha
     if students:
         avgs = [calc_student_stats(st["id"])["avg"] for st in students]
         avgs = [a for a in avgs if a > 0]
         if avgs:
-            overall = round(sum(avgs) / len(avgs), 2)
-            text += f"📈 Sinf o'rtachasi: <b>{overall}</b>\n"
+            text += f"📈 Sinf o'rtachasi: <b>{round(sum(avgs) / len(avgs), 2)}</b>\n"
             text += f"🥇 Eng yaxshi: <b>{max(avgs)}</b>\n"
             text += f"📉 Eng past: <b>{min(avgs)}</b>\n"
 
-    # Bot guruhlar
     from firebase_client import db
     try:
-        groups = list(db().collection("bot_groups")
-                      .where("active", "==", True).stream())
+        groups = list(
+            db().collection("bot_groups").where("active", "==", True).stream()
+        )
         text += f"\n💬 Faol guruhlar: <b>{len(groups)}</b>\n"
     except Exception:
         pass
@@ -104,19 +104,13 @@ async def admin_stats(message: Message):
     await message.answer(text)
 
 
-# ============================================================
-# E'LON
-# ============================================================
 @router.message(Command("elon", "announce"), _ROLE)
 @router.message(F.text.in_(ANN_BTNS), _ROLE)
 async def admin_announcement(message: Message, state: FSMContext):
     if not _is_admin(message):
         return
     await state.set_state(AdminStates.waiting_announcement)
-    await message.answer(
-        "📢 <b>E'lon yuborish</b>\n\n"
-        "Matnni yozing (0 — bekor):"
-    )
+    await message.answer("📢 <b>E'lon yuborish</b>\n\nMatnni yozing (0 — bekor):")
 
 
 @router.message(AdminStates.waiting_announcement)
@@ -136,7 +130,6 @@ async def admin_announcement_send(message: Message, state: FSMContext, bot: Bot)
     s = get_settings()
     gid = s.get("classGroupId")
 
-    # Firestore'ga saqlash
     from firebase_client import db
     try:
         db().collection("announcements").add({
@@ -150,10 +143,7 @@ async def admin_announcement_send(message: Message, state: FSMContext, bot: Bot)
 
     if gid:
         try:
-            await bot.send_message(
-                chat_id=int(gid),
-                text=f"📢 <b>E'lon</b>\n\n{text}",
-            )
+            await bot.send_message(chat_id=int(gid), text=f"📢 <b>E'lon</b>\n\n{text}")
             await message.answer("✅ E'lon saqlandi va guruhga yuborildi.")
         except Exception as e:
             await message.answer(f"⚠️ Saqlandi, lekin guruhga yuborilmadi: {e}")
@@ -163,25 +153,17 @@ async def admin_announcement_send(message: Message, state: FSMContext, bot: Bot)
     await state.clear()
 
 
-# ============================================================
-# SYNC (qo'lda)
-# ============================================================
 @router.message(Command("sync"), _ROLE)
 @router.message(F.text.in_(SYNC_BTNS), _ROLE)
 async def admin_sync(message: Message):
     if not _is_admin(message):
         return
-
-    await message.answer("🔄 Sync boshlandi... (bir necha daqiqa)")
-
+    await message.answer("🔄 Sync boshlandi...")
     try:
         from firebase_client import db
-        # emaktab_queue ga qo'shish
         s = get_settings()
         class_id = s.get("className", "9-A")
         students = get_all_students(class_id)
-
-        count = 0
         for st in students:
             db().collection("emaktab_queue").document(st["id"]).set({
                 "studentId": st["id"],
@@ -190,23 +172,14 @@ async def admin_sync(message: Message):
                 "requestedAt": datetime.now(timezone.utc),
                 "requestedBy": message.from_user.id,
             }, merge=True)
-            count += 1
-
-        await message.answer(f"✅ {count} o'quvchi navbatga qo'shildi.")
+        await message.answer(f"✅ {len(students)} o'quvchi navbatga qo'shildi.")
     except Exception as e:
         await message.answer(f"❌ Xato: {e}")
 
 
-# ============================================================
-# PREMIUM
-# ============================================================
 @router.message(Command("premium"), _ROLE)
 @router.message(F.text.in_(PREMIUM_BTNS), _ROLE)
-async def admin_premium(message: Message):
-    """
-    Joriy oy uchun to'plangan Premium ballari (haftalik g'oliblarga
-    dushanba/yakshanba tsikli bilan avtomatik qo'shilib boradi).
-    """
+async def admin_prize(message: Message):
     if not _is_admin(message):
         return
 
@@ -215,30 +188,26 @@ async def admin_premium(message: Message):
 
     if not points:
         await message.answer(
-            f"🎁 <b>Premium — {month}</b>\n\n"
+            f"💰 <b>Pul mukofoti — {month}</b>\n\n"
             "Hali hech kimga haftalik bonus ball berilmagan.\n"
             "Ballar har yakshanba kuni avtomatik hisoblanadi."
         )
         return
 
     top = points[0]
-    text = f"🎁 <b>Premium — {month}</b>\n\n"
-    text += "<b>Joriy oy ball jadvali:</b>\n"
+    text = f"💰 <b>Pul mukofoti — {month}</b>\n\n<b>Joriy oy bonus jadvali:</b>\n"
     for i, p in enumerate(points[:10], 1):
         text += f"{i}. {p['fullName']} — <b>{p.get('points', 0)}</b> ball\n"
     text += (
         f"\n🥇 Yetakchi: <b>{top['fullName']}</b> ({top.get('points', 0)} ball)\n"
-        "Oy oxirida (31/30-kuni, 13:00) avtomatik e'lon qilinadi."
+        "Oy oxirida g'olibga pul mukofoti e'lon qilinadi."
     )
 
-    await message.answer(
-        text,
-        reply_markup=inline.premium_actions(top["id"]),
-    )
+    await message.answer(text, reply_markup=inline.prize_actions(top["id"]))
 
 
-@router.callback_query(F.data.startswith("premium:given:"))
-async def premium_given(callback: CallbackQuery):
+@router.callback_query(F.data.startswith(("prize:given:", "premium:given:")))
+async def prize_given(callback: CallbackQuery):
     if callback.from_user.id != ADMIN_TG_ID:
         await callback.answer("❌ Ruxsat yo'q", show_alert=True)
         return
@@ -248,18 +217,19 @@ async def premium_given(callback: CallbackQuery):
     try:
         db().collection("premium_history").add({
             "studentId": student_id,
+            "rewardType": "cash_prize",
             "givenAt": datetime.now(timezone.utc),
             "givenBy": callback.from_user.id,
             "month": now_tashkent().strftime("%Y-%m"),
         })
-        await callback.message.edit_text("✅ Premium berildi deb belgilandi.")
+        await callback.message.edit_text("✅ Pul mukofoti berildi deb belgilandi 💰")
     except Exception as e:
         await callback.message.edit_text(f"❌ Xato: {e}")
     await callback.answer()
 
 
-@router.callback_query(F.data.startswith("premium:skip:"))
-async def premium_skip(callback: CallbackQuery):
+@router.callback_query(F.data.startswith(("prize:skip:", "premium:skip:")))
+async def prize_skip(callback: CallbackQuery):
     await callback.message.edit_text("⏭ O'tkazib yuborildi.")
     await callback.answer()
 
@@ -272,9 +242,6 @@ async def rating_full(callback: CallbackQuery):
     await callback.answer()
 
 
-# ============================================================
-# O'QUVCHILAR
-# ============================================================
 @router.message(Command("oquvchilar"), _ROLE)
 @router.message(F.text.in_(STUDENTS_BTNS), _ROLE)
 async def admin_students(message: Message):
@@ -293,17 +260,19 @@ async def admin_students(message: Message):
     for st in students[:60]:
         mark = "🤖" if st.get("tgId") else "⚪️"
         pmark = "👪" if st.get("parentTgId") else ""
-        text += f"{mark}{pmark} {st.get('fullName', '—')}\n"
+        gmark = (
+            "👧"
+            if st.get("gender") == "female"
+            else ("👦" if st.get("gender") == "male" else "")
+        )
+        text += f"{mark}{pmark}{gmark} {st.get('fullName', '—')}\n"
     if len(students) > 60:
         text += f"\n... va yana {len(students) - 60} ta"
-    text += "\n\n🤖 — botga ulangan, 👪 — ota-onasi ham ulangan"
+    text += "\n\n🤖 — o'quvchi ulangan, 👪 — ota-onasi ulangan"
 
     await message.answer(text)
 
 
-# ============================================================
-# SINF MA'LUMOTI
-# ============================================================
 @router.message(Command("sinflar"), _ROLE)
 @router.message(F.text.in_(CLASSES_BTNS), _ROLE)
 async def admin_classes(message: Message):
@@ -312,7 +281,6 @@ async def admin_classes(message: Message):
     s = get_settings()
     class_id = s.get("className", "9-A")
     count = len(get_all_students(class_id))
-
     text = (
         f"🏫 <b>Sinf ma'lumoti</b>\n\n"
         f"📛 Sinf: <b>{class_id}</b>\n"
@@ -325,9 +293,6 @@ async def admin_classes(message: Message):
     await message.answer(text)
 
 
-# ============================================================
-# XODIMLAR
-# ============================================================
 @router.message(Command("xodimlar"), _ROLE)
 @router.message(F.text.in_(STAFF_BTNS), _ROLE)
 async def admin_staff(message: Message):
@@ -337,8 +302,7 @@ async def admin_staff(message: Message):
     try:
         snap = list(db().collection("staff").limit(100).stream())
         staff = [{"id": s.id, **s.to_dict()} for s in snap]
-    except Exception as e:
-        log.error("admin_staff xato: %s", e)
+    except Exception:
         staff = []
 
     if not staff:
@@ -350,13 +314,9 @@ async def admin_staff(message: Message):
         mark = "🤖" if s.get("tgId") else "⚪️"
         role = s.get("subject") or s.get("role") or "—"
         text += f"{mark} {s.get('fullName', '—')} — {role}\n"
-
     await message.answer(text)
 
 
-# ============================================================
-# SINF BAHOLARI (fan bo'yicha o'rtacha)
-# ============================================================
 @router.message(F.text.in_(GRADES_BTNS), _ROLE)
 async def admin_class_grades(message: Message):
     if not _is_admin(message):
@@ -378,18 +338,14 @@ async def admin_class_grades(message: Message):
         return
 
     text = f"📊 <b>{class_id} — Fanlar bo'yicha o'rtacha</b>\n\n"
-    rows = sorted(by_subject.items(), key=lambda x: -sum(x[1]) / len(x[1]))
-    for subj, vals in rows:
-        avg = round(sum(vals) / len(vals), 2)
-        text += f"• {subj}: <b>{avg}</b>\n"
+    for subj, vals in sorted(
+        by_subject.items(), key=lambda x: -sum(x[1]) / len(x[1])
+    ):
+        text += f"• {subj}: <b>{round(sum(vals) / len(vals), 2)}</b>\n"
     text += f"\n📝 Jami baholar: <b>{total_grades}</b>"
-
     await message.answer(text)
 
 
-# ============================================================
-# SINF JADVALI
-# ============================================================
 @router.message(F.text.in_(SCHED_BTNS), _ROLE)
 async def admin_class_schedule(message: Message):
     if not _is_admin(message):
@@ -397,7 +353,6 @@ async def admin_class_schedule(message: Message):
     s = get_settings()
     class_id = s.get("className", "9-A")
     lessons = get_schedule(class_id)
-
     if not lessons:
         await message.answer(f"📅 {class_id} jadvali hozircha yuklanmagan.")
         return
@@ -415,21 +370,12 @@ async def admin_class_schedule(message: Message):
         mark = " 🔸" if day == today else ""
         text += f"<b>{day}{mark}</b>\n"
         for l in sorted(by_day[day], key=lesson_num):
-            num = lesson_num(l) or "—"
-            subj = l.get("subject") or "—"
-            teacher = l.get("teacher", "")
-            line = f"  {num}. {subj}"
-            if teacher:
-                line += f" ({teacher})"
-            text += line + "\n"
+            teacher = f" ({l['teacher']})" if l.get("teacher") else ""
+            text += f"  {lesson_num(l) or '—'}. {l.get('subject') or '—'}{teacher}\n"
         text += "\n"
-
     await message.answer(text)
 
 
-# ============================================================
-# SINF REYTINGI
-# ============================================================
 @router.message(F.text.in_(RATING_BTNS), _ROLE)
 async def admin_class_rating(message: Message):
     if not _is_admin(message):
@@ -442,19 +388,13 @@ async def admin_class_rating(message: Message):
     await message.answer(_format_full_rating(rating))
 
 
-# ============================================================
-# BOTNI TANISHTIRISH (guruhga qayta yuborish)
-# ============================================================
 @router.message(F.text.in_(INTRO_BTNS), _ROLE)
 async def admin_intro(message: Message):
     if not _is_admin(message):
         return
     s = get_settings()
     if not s.get("classGroupId"):
-        await message.answer(
-            "❌ Sinf guruhi sozlanmagan (settings.classGroupId).\n"
-            "Bot guruhga qo'shilganda o'zi avtomatik tanishadi."
-        )
+        await message.answer("❌ Sinf guruhi sozlanmagan (settings.classGroupId).")
         return
     await message.answer(
         "📤 Botni tanishtirish xabari sinf guruhiga qayta yuborilsinmi?",
@@ -477,13 +417,13 @@ async def admin_intro_send(callback: CallbackQuery, bot: Bot):
         from bot.handlers.group import INTRO_TEXT
         me = await bot.get_me()
         await bot.send_message(
-            int(gid), INTRO_TEXT,
+            int(gid),
+            INTRO_TEXT,
             reply_markup=inline.intro_start_button(me.username),
             disable_web_page_preview=True,
         )
         await callback.message.edit_text("✅ Guruhga yuborildi.")
     except Exception as e:
-        log.error("intro yuborish xato: %s", e)
         await callback.message.edit_text(f"❌ Xato: {e}")
     await callback.answer()
 
@@ -494,16 +434,14 @@ async def admin_intro_cancel(callback: CallbackQuery):
     await callback.answer()
 
 
-# ============================================================
-# BROADCAST
-# ============================================================
 @router.message(Command("broadcast"), _ROLE)
 async def admin_broadcast(message: Message, state: FSMContext):
-    """Barcha guruhlarga erkin matn yuborish (faqat /broadcast buyrug'i orqali)."""
     if not _is_admin(message):
         return
     await state.set_state(AdminStates.waiting_broadcast)
-    await message.answer("📣 Barcha guruhlarga yuboriladigan xabar matnini yozing (0 — bekor):")
+    await message.answer(
+        "📣 Barcha guruhlarga yuboriladigan xabar matnini yozing (0 — bekor):"
+    )
 
 
 @router.message(AdminStates.waiting_broadcast)
@@ -521,9 +459,9 @@ async def admin_broadcast_send(message: Message, state: FSMContext, bot: Bot):
         return
 
     from firebase_client import db
-    groups = list(db().collection("bot_groups")
-                  .where("active", "==", True).stream())
-
+    groups = list(
+        db().collection("bot_groups").where("active", "==", True).stream()
+    )
     sent, failed = 0, 0
     for g in groups:
         d = g.to_dict()
@@ -531,33 +469,26 @@ async def admin_broadcast_send(message: Message, state: FSMContext, bot: Bot):
             await bot.send_message(d["chatId"], text)
             sent += 1
             await asyncio.sleep(0.5)
-        except Exception as e:
-            log.warning("Broadcast %s: %s", d.get("chatId"), e)
+        except Exception:
             failed += 1
-
     await message.answer(f"✅ Yuborildi: {sent}, xato: {failed}")
     await state.clear()
 
 
-# ============================================================
-# HISOBOT
-# ============================================================
 @router.message(Command("hisobot", "report"), _ROLE)
 @router.message(F.text.in_(REPORT_BTNS), _ROLE)
 async def admin_report(message: Message):
     if not _is_admin(message):
         return
-
     s = get_settings()
     class_id = s.get("className", "9-A")
     students = get_all_students(class_id)
 
-    text = f"📄 <b>{class_id} — Hisobot</b>\n"
-    text += f"🗓 {now_tashkent().strftime('%d.%m.%Y')}\n\n"
-
-    total_grades = 0
-    total_avg = 0
-    n = 0
+    text = (
+        f"📄 <b>{class_id} — Hisobot</b>\n"
+        f"🗓 {now_tashkent().strftime('%d.%m.%Y')}\n\n"
+    )
+    total_grades, total_avg, n = 0, 0, 0
     for st in students:
         stats = calc_student_stats(st["id"])
         total_grades += stats["count"]
@@ -569,5 +500,4 @@ async def admin_report(message: Message):
     text += f"📝 Jami baholar: <b>{total_grades}</b>\n"
     if n:
         text += f"📈 O'rtacha: <b>{round(total_avg / n, 2)}</b>\n"
-
     await message.answer(text)
