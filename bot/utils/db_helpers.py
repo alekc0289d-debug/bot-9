@@ -1,7 +1,7 @@
 """Firestore bilan ishlash uchun umumiy yordamchilar."""
 
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 
 from bot.config import ADMIN_TG_ID
 from bot.locales.loader import set_user_lang
@@ -12,9 +12,6 @@ log = logging.getLogger(__name__)
 TASHKENT_TZ = timezone(timedelta(hours=5))
 
 
-# ============================================================
-# FOYDALANUVCHI
-# ============================================================
 def get_student(student_id: str) -> dict | None:
     try:
         doc = db().collection("students").document(student_id).get()
@@ -27,27 +24,15 @@ def get_student(student_id: str) -> dict | None:
     return None
 
 
-# resolve_user har bir xabarda (LangMiddleware, RoleIs filtri, va har bir
-# handler) chaqiriladi va ichida 4 tagacha ketma-ket Firestore so'rovi
-# qilishi mumkin. Firebase sekinlashsa (masalan noto'g'ri kalit tufayli
-# qayta-qayta urinish bo'lsa), bu BUTUN botni bir necha daqiqaga
-# "qotirib" qo'yadi — chunki har bir foydalanuvchi xabari shu bitta
-# funksiyadan sekin-sekin o'tadi. Shu sababli natija qisqa muddat
-# (15 soniya) xotirada saqlanadi — xatolik yoki sekinlik bo'lsa ham,
-# bitta foydalanuvchi ketma-ket necha marta yozsa ham faqat bitta
-# haqiqiy so'rov ketadi.
 _resolve_cache: dict = {}
 _RESOLVE_TTL = 15  # soniya
 
 
-def resolve_user(tg_id: int) -> dict | None:
-    """
-    Telegram ID bo'yicha foydalanuvchi va uning roli.
+def invalidate_user_cache(tg_id: int) -> None:
+    _resolve_cache.pop(tg_id, None)
 
-    Tartib: o'quvchi (tgId) -> ota-ona (parentTgId) -> o'qituvchi (staff)
-    -> users kolleksiyasi. Hech biri topilmasa va tg_id ADMIN_TG_ID bo'lsa,
-    admin qaytariladi. Saqlangan til avtomatik o'rnatiladi.
-    """
+
+def resolve_user(tg_id: int) -> dict | None:
     cached = _resolve_cache.get(tg_id)
     if cached and (datetime.now(timezone.utc) - cached[0]).total_seconds() < _RESOLVE_TTL:
         return cached[1]
@@ -61,13 +46,17 @@ def resolve_user(tg_id: int) -> dict | None:
             ("staff", "tgId", "teacher", "lang"),
             ("users", "tgId", "admin", "lang"),
         ):
-            snap = list(client.collection(coll)
-                        .where(field, "==", tg_id).limit(1).stream())
+            snap = list(
+                client.collection(coll)
+                .where(field, "==", tg_id)
+                .limit(1)
+                .stream()
+            )
             if snap:
                 found = snap[0].to_dict()
                 found["id"] = snap[0].id
                 found["_coll"] = coll
-                if coll in ("students",):
+                if coll == "students":
                     found["role"] = role
                 else:
                     found["role"] = found.get("role") or role
@@ -79,38 +68,25 @@ def resolve_user(tg_id: int) -> dict | None:
             return found
     except Exception as e:
         log.error("resolve_user xato: %s", e)
-        # DIQQAT: bu yerda qaytarib YUBORMAYMIZ — pastdagi ADMIN_TG_ID
-        # zaxira tekshiruvi baribir ishlashi kerak (Firestore butunlay
-        # ishlamay qolganda ham admin botga kira olishi uchun).
 
     if ADMIN_TG_ID and tg_id == ADMIN_TG_ID:
-        result = {"id": f"admin_{tg_id}", "fullName": "Admin",
-                  "role": "admin", "tgId": tg_id}
-        # Admin zaxira natijasini KESHLAMAYMIZ — agar Firestore tiklansa,
-        # keyingi xabarda haqiqiy hujjat (masalan to'g'ri fullName) bilan
-        # almashtirilishi uchun.
-        return result
-    # Topilmadi (va bu admin ham emas) — QISQA muddat keshlaymiz, aks
-    # holda shu foydalanuvchining har bir xabari Firestore ishlamay
-    # qolganda ham to'liq 4 ta so'rovni qayta-qayta sinab, botni
-    # sekinlashtiraveradi.
+        return {
+            "id": f"admin_{tg_id}",
+            "fullName": "Admin",
+            "role": "admin",
+            "tgId": tg_id,
+        }
+
     _resolve_cache[tg_id] = (datetime.now(timezone.utc), None)
     return None
 
 
 def mark_bot_blocked(tg_id: int, blocked: bool) -> None:
     """
-    Foydalanuvchi botni bloklagan/blokdan chiqargan paytda chaqiriladi
-    (bot/handlers/block_tracking.py dagi my_chat_member hodisasidan, va
-    xabar yuborishda "Forbidden" xatosi chiqqanda ham — ikkalasi ham
-    bir xil holatni belgilaydi, Telegram hodisasi qandaydir sabab bilan
-    kelmay qolgan taqdirda ham aniqlansin uchun).
-
-    O'quvchining o'zi uchun 'botBlocked', ota-onasi uchun
-    'parentBotBlocked' (xuddi shu hujjatda, chunki ota-ona alohida
-    hujjatga ega emas), xodim/admin uchun 'botBlocked' maydoniga
-    yoziladi.
+    Foydalanuvchi botni bloklaganda/blokdan chiqarganda Firestore'ga yozadi
+    va oilaviy bot sharti buzilgan/tiklanganini darhol qayta tekshiradi.
     """
+    affected_students = []
     try:
         client = db()
         for coll, field, flag in (
@@ -119,15 +95,33 @@ def mark_bot_blocked(tg_id: int, blocked: bool) -> None:
             ("staff", "tgId", "botBlocked"),
             ("users", "tgId", "botBlocked"),
         ):
-            for d in (client.collection(coll)
-                      .where(field, "==", tg_id).limit(1).stream()):
+            for d in (
+                client.collection(coll)
+                .where(field, "==", tg_id)
+                .limit(1)
+                .stream()
+            ):
                 d.reference.set({flag: blocked}, merge=True)
+                if coll == "students":
+                    data = d.to_dict()
+                    data["id"] = d.id
+                    data[flag] = blocked
+                    affected_students.append(data)
+        invalidate_user_cache(tg_id)
     except Exception as e:
         log.error("mark_bot_blocked xato: %s", e)
 
+    if affected_students:
+        try:
+            from bot.utils.quests import evaluate_quests
+
+            for st in affected_students:
+                evaluate_quests(st, attempt_advance=False)
+        except Exception as e:
+            log.warning("Quest qayta tekshirish xato: %s", e)
+
 
 def save_user_lang(tg_id: int, lang: str) -> None:
-    """Tanlangan tilni Firestore'ga yozish (qayta ishga tushganda yo'qolmasligi uchun)."""
     try:
         client = db()
         for coll, field, key in (
@@ -136,17 +130,26 @@ def save_user_lang(tg_id: int, lang: str) -> None:
             ("staff", "tgId", "lang"),
             ("users", "tgId", "lang"),
         ):
-            for d in (client.collection(coll)
-                      .where(field, "==", tg_id).limit(1).stream()):
+            for d in (
+                client.collection(coll)
+                .where(field, "==", tg_id)
+                .limit(1)
+                .stream()
+            ):
                 d.reference.set({key: lang}, merge=True)
+        invalidate_user_cache(tg_id)
     except Exception as e:
         log.error("save_user_lang xato: %s", e)
 
 
 def get_student_by_tg(tg_id: int) -> dict | None:
     try:
-        snap = list(db().collection("students")
-                    .where("tgId", "==", tg_id).limit(1).stream())
+        snap = list(
+            db().collection("students")
+            .where("tgId", "==", tg_id)
+            .limit(1)
+            .stream()
+        )
         if snap:
             d = snap[0].to_dict()
             d["id"] = snap[0].id
@@ -157,14 +160,19 @@ def get_student_by_tg(tg_id: int) -> dict | None:
 
 
 def get_student_by_phone(phone: str) -> dict | None:
-    """Telefon orqali o'quvchi (parent uchun ham)."""
     try:
         client = db()
-        for field, role in (("phone", "student"),
-                            ("motherPhone", "parent"),
-                            ("fatherPhone", "parent")):
-            snap = list(client.collection("students")
-                        .where(field, "==", phone).limit(1).stream())
+        for field, role in (
+            ("phone", "student"),
+            ("motherPhone", "parent"),
+            ("fatherPhone", "parent"),
+        ):
+            snap = list(
+                client.collection("students")
+                .where(field, "==", phone)
+                .limit(1)
+                .stream()
+            )
             if snap:
                 d = snap[0].to_dict()
                 d["id"] = snap[0].id
@@ -186,32 +194,18 @@ def get_all_students(class_id: str | None = None, limit: int = 200) -> list:
     return []
 
 
-# ============================================================
-# BAHOLAR
-# ============================================================
 def get_grades(student_id: str, limit: int | None = 100) -> list:
-    """
-    O'quvchining baholari, ENG YANGISI birinchi. limit=None — hammasi.
-
-    DIQQAT: avval so'rovga to'g'ridan-to'g'ri .limit(N) berilardi. Lekin
-    Firestore tartibsiz so'rovda hujjatlarni ID bo'yicha qaytaradi (sana
-    bo'yicha emas), ya'ni "eng yangi N ta" EMAS, "ID bo'yicha birinchi
-    N ta" kelardi. Yangi baholarning ID'si kattaroq bo'lgani uchun,
-    baholar soni limitdan oshgach aynan eng YANGILARI tushib qolardi —
-    o'rtacha va reyting har sinxronlashdan keyin (masalan redeploy'dan
-    keyingi "yetib olish" sinxronida) mantiqsiz o'zgarar, kunlik
-    hisobotda esa bugungi baho "baho yo'q" bo'lib ko'rinardi.
-    Endi hammasi o'qiladi, saralash va kesish Python'da bajariladi
-    (sana bo'yicha tartiblash Firestore'da maxsus indeks talab qiladi).
-    """
     try:
-        snap = (db().collection("grades")
-                .where("studentId", "==", student_id).stream())
+        snap = (
+            db().collection("grades")
+            .where("studentId", "==", student_id)
+            .stream()
+        )
         grades = [{"id": g.id, **g.to_dict()} for g in snap]
-        # Sana bo'yicha kamayish; sanalar teng bo'lsa ID bo'yicha — tartib
-        # har safar bir xil bo'lishi uchun
-        grades.sort(key=lambda x: (x.get("date", "") or "", x.get("id", "")),
-                    reverse=True)
+        grades.sort(
+            key=lambda x: (x.get("date", "") or "", x.get("id", "")),
+            reverse=True,
+        )
         return grades[:limit] if limit else grades
     except Exception as e:
         log.error("get_grades xato: %s", e)
@@ -219,19 +213,27 @@ def get_grades(student_id: str, limit: int | None = 100) -> list:
 
 
 def get_grades_by_subject(student_id: str, subject: str) -> list:
-    return [g for g in get_grades(student_id) if g.get("subject") == subject]
+    return [
+        g for g in get_grades(student_id, limit=None)
+        if g.get("subject") == subject
+    ]
 
 
 def get_recent_grades(student_id: str, days: int = 7) -> list:
     cutoff = (datetime.now(TASHKENT_TZ) - timedelta(days=days)).strftime("%Y-%m-%d")
-    return [g for g in get_grades(student_id) if g.get("date", "") >= cutoff]
+    return [
+        g for g in get_grades(student_id, limit=None)
+        if g.get("date", "") >= cutoff
+    ]
 
 
 def get_subjects(student_id: str) -> list:
     try:
-        snap = (db().collection("subjects")
-                .where("studentId", "==", student_id)
-                .stream())
+        snap = (
+            db().collection("subjects")
+            .where("studentId", "==", student_id)
+            .stream()
+        )
         return [{"id": s.id, **s.to_dict()} for s in snap]
     except Exception as e:
         log.error("get_subjects xato: %s", e)
@@ -239,17 +241,6 @@ def get_subjects(student_id: str) -> list:
 
 
 def get_schedule(class_id: str) -> list:
-    """Jadval — sinf bo'yicha.
-
-    Bir nechta saqlash shaklini qo'llab-quvvatlaydi, chunki loyihada
-    sinf maydoni turli joyda turlicha nomlangan ekan ("classId" yoki
-    "className"): bitta hujjat ichida "lessons" massivi, YOKI har bir
-    dars alohida hujjat ("classId" YOKI "className" maydoni bilan).
-    Avval eskisi bor-u BO'SH (masalan loyihada qolib ketgan bo'sh "9-A"
-    hujjati) bo'lsa ham haqiqiy darslarni ko'rmay qolmasligi uchun —
-    bitta hujjat FAQAT ichida haqiqatan dars bo'lsa qabul qilinadi, aks
-    holda pastdagi so'rovlarga o'tiladi.
-    """
     try:
         client = db()
         doc = client.collection("schedule").document(class_id).get()
@@ -259,18 +250,22 @@ def get_schedule(class_id: str) -> list:
             if lessons:
                 return lessons
 
-        # Har o'quvchida jadval nusxasi bor — takrorlarni olib tashlaymiz.
-        # "classId" VA "className" ikkalasi bo'yicha ham qidiramiz, chunki
-        # loyihaning turli qismlari turli nom ishlatgan bo'lishi mumkin.
         seen, out = set(), []
         for field in ("classId", "className"):
-            snap = (client.collection("schedule")
-                    .where(field, "==", class_id).stream())
+            snap = (
+                client.collection("schedule")
+                .where(field, "==", class_id)
+                .stream()
+            )
             for s in snap:
                 row = {"id": s.id, **s.to_dict()}
-                key = (row.get("dayOfWeek"), row.get("lessonNumber"),
-                       row.get("subject"), row.get("teacher"),
-                       row.get("startTime"))
+                key = (
+                    row.get("dayOfWeek"),
+                    row.get("lessonNumber"),
+                    row.get("subject"),
+                    row.get("teacher"),
+                    row.get("startTime"),
+                )
                 if key in seen:
                     continue
                 seen.add(key)
@@ -281,22 +276,7 @@ def get_schedule(class_id: str) -> list:
     return []
 
 
-# ============================================================
-# STATISTIKA
-# ============================================================
 def is_daily_mark(g: dict) -> bool:
-    """
-    Oddiy kunlik baho (10 ballik) — o'rtacha/reytingga FAQAT shular
-    kiradi. Foizli natijalar (masalan "38/50" -> 76) va BSB/CHSB
-    nazorat ishlari alohida shkalada, shuning uchun ularni oddiy
-    baholar bilan qo'shib o'rtacha olib bo'lmaydi.
-
-    Avval hammasi aralash o'rtacha olinardi: 1-10 ballik baholar
-    foizlar (50-100) bilan qo'shilib, 32.45 kabi ma'nosiz son chiqardi
-    va har yangi bahodan keyin sakrab turardi (32.45 -> 31.9 ...).
-    Saytdagi Dashboard va O'quvchi sahifasi bu qoidani allaqachon
-    ishlatgan — endi bot va Reyting sahifasi ham xuddi shunday.
-    """
     s = g.get("score")
     if not isinstance(s, (int, float)) or isinstance(s, bool):
         return False
@@ -306,13 +286,34 @@ def is_daily_mark(g: dict) -> bool:
     return "BSB" not in t and "CHSB" not in t
 
 
+def _to_percent(g: dict) -> float | None:
+    s = g.get("score")
+    if not isinstance(s, (int, float)) or isinstance(s, bool):
+        return None
+    if not g.get("isPercent") and s <= 10:
+        return float(s) * 10.0
+    return float(s)
+
+
 def calc_student_stats(student_id: str) -> dict:
     grades = get_grades(student_id, limit=None)
     if not grades:
-        return {"count": 0, "total": 0, "avg": 0, "best": 0, "worst": 0,
-                "by_subject": {}, "by_type": {}}
+        return {
+            "count": 0,
+            "total": 0,
+            "scored": 0,
+            "avg": 0,
+            "best": 0,
+            "worst": 0,
+            "by_subject": {},
+            "by_type": {},
+            "bsb_avg": 0,
+            "chsb_avg": 0,
+        }
 
     scores = []
+    bsb_scores = []
+    chsb_scores = []
     by_subject: dict = {}
     by_type: dict = {}
 
@@ -320,23 +321,30 @@ def calc_student_stats(student_id: str) -> dict:
         s = g.get("score")
         if not isinstance(s, (int, float)) or isinstance(s, bool):
             continue
-        # Turlar bo'yicha o'rtacha har tur o'z ichida (aralashtirmasdan)
         mt = g.get("markType", "—")
         by_type.setdefault(mt, []).append(s)
-        # Umumiy va fan bo'yicha o'rtacha — faqat oddiy kunlik baholardan
-        if is_daily_mark(g):
+
+        mt_up = str(mt).upper()
+        if "BSB" in mt_up:
+            pct = _to_percent(g)
+            if pct is not None:
+                bsb_scores.append(pct)
+        elif "CHSB" in mt_up:
+            pct = _to_percent(g)
+            if pct is not None:
+                chsb_scores.append(pct)
+        elif is_daily_mark(g):
             scores.append(s)
             subj = g.get("subject", "—")
             by_subject.setdefault(subj, []).append(s)
 
     avg = round(sum(scores) / len(scores), 2) if scores else 0
-
+    bsb_avg = round(sum(bsb_scores) / len(bsb_scores), 1) if bsb_scores else 0
+    chsb_avg = round(sum(chsb_scores) / len(chsb_scores), 1) if chsb_scores else 0
     subj_avg = {k: round(sum(v) / len(v), 2) for k, v in by_subject.items()}
     type_avg = {k: round(sum(v) / len(v), 1) for k, v in by_type.items()}
 
     return {
-        # 'count' — o'rtachaga kirgan kunlik baholar soni (ko'rsatilgan
-        # o'rtacha qiymat bilan mos bo'lishi uchun); 'total' — hammasi.
         "count": len(scores),
         "total": len(grades),
         "scored": len(scores),
@@ -345,12 +353,109 @@ def calc_student_stats(student_id: str) -> dict:
         "worst": min(scores) if scores else 0,
         "by_subject": subj_avg,
         "by_type": type_avg,
+        "bsb_avg": bsb_avg,
+        "chsb_avg": chsb_avg,
     }
 
 
-# ============================================================
-# SETTINGS
-# ============================================================
+def _load_quest_and_quiz_maps() -> tuple[dict, dict]:
+    client = db()
+    quest_map = {}
+    try:
+        for d in client.collection("student_quests").stream():
+            quest_map[d.id] = d.to_dict()
+    except Exception as e:
+        log.warning("student_quests load xato: %s", e)
+
+    quiz_map = {}
+    try:
+        for d in client.collection("quiz_results").stream():
+            best = (d.to_dict() or {}).get("bestByTopic") or {}
+            quiz_map[d.id] = sum(
+                float(v.get("points") or 0) for v in best.values()
+            )
+    except Exception as e:
+        log.warning("quiz_results load xato: %s", e)
+
+    return quest_map, quiz_map
+
+
+def calc_complex_rating(
+    student_id: str,
+    quest_data: dict | None = None,
+    quiz_pts: float | None = None,
+) -> dict:
+    """
+    Yangi 5 qismli reyting formulasi (Sayt bilan 100% bir xil):
+    1) Kunlik o'rtacha * 10 (max 100)
+    2) BSB o'rtacha % * 0.5 (max 50)
+    3) CHSB o'rtacha % * 0.7 (max 70)
+    4) Topshiriqlar (Quests) ballari yig'indisi
+    5) Testlar (Quizzes) eng yaxshi natijalari yig'indisi
+    """
+    stats = calc_student_stats(student_id)
+    daily_points = round(stats["avg"] * 10, 1)
+    bsb_points = round(stats["bsb_avg"] * 0.5, 1)
+    chsb_points = round(stats["chsb_avg"] * 0.7, 1)
+
+    if quest_data is None:
+        qdoc = db().collection("student_quests").document(student_id).get()
+        quest_data = qdoc.to_dict() if qdoc.exists else {}
+    quest_points = round(float((quest_data or {}).get("totalPoints") or 0), 1)
+
+    if quiz_pts is None:
+        zdoc = db().collection("quiz_results").document(student_id).get()
+        best = (zdoc.to_dict() if zdoc.exists else {}).get("bestByTopic") or {}
+        quiz_pts = sum(float(v.get("points") or 0) for v in best.values())
+    quiz_points = round(float(quiz_pts), 1)
+
+    total_points = round(
+        daily_points + bsb_points + chsb_points + quest_points + quiz_points,
+        1,
+    )
+
+    return {
+        "avg": stats["avg"],
+        "count": stats["count"],
+        "dailyPoints": daily_points,
+        "bsbPoints": bsb_points,
+        "chsbPoints": chsb_points,
+        "questPoints": quest_points,
+        "quizPoints": quiz_points,
+        "totalPoints": total_points,
+    }
+
+
+def get_rating(class_id: str, evaluate: bool = False) -> list:
+    students = get_all_students(class_id)
+    quest_map, quiz_map = _load_quest_and_quiz_maps()
+    result = []
+    for st in students:
+        sid = st["id"]
+        if evaluate:
+            try:
+                from bot.utils.quests import evaluate_quests
+
+                qstate = evaluate_quests(st, attempt_advance=False)
+                quest_map[sid] = qstate
+            except Exception:
+                pass
+        r = calc_complex_rating(
+            sid,
+            quest_map.get(sid, {}),
+            quiz_map.get(sid, 0.0),
+        )
+        result.append({
+            "id": sid,
+            "fullName": st.get("fullName", "—"),
+            **r,
+        })
+    result.sort(
+        key=lambda x: (-x["totalPoints"], -x["avg"], -x["count"], (x["fullName"] or ""))
+    )
+    return result
+
+
 def get_settings() -> dict:
     try:
         doc = db().collection("settings").document("general").get()
@@ -372,11 +477,7 @@ def get_class_group_id(class_id: str) -> int | None:
     return None
 
 
-# ============================================================
-# HAFTALIK / OYLIK BALLAR (premium tanlovi)
-# ============================================================
 def week_start(dt=None) -> "datetime":
-    """Berilgan (yoki joriy) sananing shu haftasi dushanbasi, 00:00 (Toshkent)."""
     dt = dt or datetime.now(TASHKENT_TZ)
     dt = dt.astimezone(TASHKENT_TZ)
     monday = dt - timedelta(days=dt.weekday())
@@ -384,46 +485,45 @@ def week_start(dt=None) -> "datetime":
 
 
 def weekly_ranking(class_id: str, min_grades: int = 1) -> list:
-    """
-    Joriy hafta (Dushanbadan bugungacha) bo'yicha o'quvchilar reytingi.
-
-    Hech qanday alohida "reset" kerak emas — sana oralig'i har doim
-    joriy haftaga qarab hisoblanadi, shuning uchun har dushanba
-    avtomatik ravishda 0 dan boshlanadi.
-    """
     start = week_start().strftime("%Y-%m-%d")
     today = datetime.now(TASHKENT_TZ).strftime("%Y-%m-%d")
+    quest_map, quiz_map = _load_quest_and_quiz_maps()
 
     students = get_all_students(class_id)
     result = []
     for st in students:
-        grades = [
-            g for g in get_grades(st["id"], limit=None)
-            if start <= g.get("date", "") <= today
-            and is_daily_mark(g)
+        sid = st["id"]
+        week_grades = [
+            g for g in get_grades(sid, limit=None)
+            if start <= g.get("date", "") <= today and is_daily_mark(g)
         ]
-        if len(grades) < min_grades:
+        if len(week_grades) < min_grades and not quiz_map.get(sid):
             continue
-        avg = round(sum(g["score"] for g in grades) / len(grades), 2)
+        daily_avg = (
+            round(sum(g["score"] for g in week_grades) / len(week_grades), 2)
+            if week_grades else 0
+        )
+        week_score = round(
+            daily_avg * 10
+            + float((quest_map.get(sid) or {}).get("totalPoints") or 0) * 0.2
+            + float(quiz_map.get(sid) or 0) * 0.2,
+            1,
+        )
         result.append({
-            "id": st["id"], "fullName": st.get("fullName", "—"),
-            "avg": avg, "count": len(grades),
+            "id": sid,
+            "fullName": st.get("fullName", "—"),
+            "avg": daily_avg,
+            "totalPoints": week_score,
+            "count": len(week_grades),
         })
-    result.sort(key=lambda x: (-x["avg"], -x["count"]))
+    result.sort(key=lambda x: (-x["totalPoints"], -x["avg"], -x["count"]))
     return result
 
 
-WEEKLY_BONUS = (10, 5, 1)  # 1-, 2-, 3-o'rin
+WEEKLY_BONUS = (10, 5, 1)
 
 
 def award_weekly_bonus(ranking: list) -> list:
-    """
-    Haftaning top-3 o'quvchisiga oylik Premium ball qo'shadi.
-
-    Ball 'premium_points/{studentId}_{YYYY-MM}' hujjatida yig'iladi.
-    Oy almashganda hujjat ID'si o'zgaradi — shu bilan '1-kuni 0 dan
-    boshlanadi' talabi alohida kod yozmasdan bajariladi.
-    """
     month = datetime.now(TASHKENT_TZ).strftime("%Y-%m")
     week_label = week_start().strftime("%Y-%m-%d")
     awarded = []
@@ -438,9 +538,13 @@ def award_weekly_bonus(ranking: list) -> list:
             data = doc.to_dict() if doc.exists else {}
             weeks = data.get("weeks", [])
             if any(w.get("week") == week_label for w in weeks):
-                continue  # bu hafta uchun ball allaqachon berilgan
-            weeks.append({"week": week_label, "rank": i + 1, "points": bonus,
-                          "avg": r["avg"]})
+                continue
+            weeks.append({
+                "week": week_label,
+                "rank": i + 1,
+                "points": bonus,
+                "avg": r["avg"],
+            })
             ref.set({
                 "studentId": r["id"],
                 "fullName": r["fullName"],
@@ -456,34 +560,16 @@ def award_weekly_bonus(ranking: list) -> list:
 
 
 def get_monthly_points(month: str | None = None) -> list:
-    """Joriy (yoki berilgan YYYY-MM) oy bo'yicha to'plangan Premium ballari, kamayish tartibida."""
     month = month or datetime.now(TASHKENT_TZ).strftime("%Y-%m")
     try:
-        snap = (db().collection("premium_points")
-                .where("month", "==", month).stream())
+        snap = (
+            db().collection("premium_points")
+            .where("month", "==", month)
+            .stream()
+        )
         rows = [{"id": d.id.rsplit("_", 1)[0], **d.to_dict()} for d in snap]
         rows.sort(key=lambda x: (-x.get("points", 0), x.get("fullName", "")))
         return rows
     except Exception as e:
         log.error("get_monthly_points xato: %s", e)
         return []
-
-
-# ============================================================
-# REYTING
-# ============================================================
-def get_rating(class_id: str) -> list:
-    """Sinf bo'yicha o'quvchilar reytingi."""
-    students = get_all_students(class_id)
-    result = []
-    for st in students:
-        stats = calc_student_stats(st["id"])
-        result.append({
-            "id": st["id"],
-            "fullName": st.get("fullName", "—"),
-            "avg": stats["avg"],
-            "count": stats["count"],
-        })
-    # Teng o'rtachada ko'proq bahosi borlar yuqorida (barqaror tartib)
-    result.sort(key=lambda x: (-x["avg"], -x["count"], (x["fullName"] or "")))
-    return result
