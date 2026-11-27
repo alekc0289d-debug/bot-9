@@ -1,41 +1,36 @@
-"""Asosiy menyu — barcha rol tugmalarini marshrutlash."""
+"""Asosiy menyu — barcha rol tugmalarini marshrutlash (3 tilda)."""
 
 import logging
 
-from aiogram import Router, F
-from aiogram.filters import Command
-from aiogram.types import Message
-from aiogram.fsm.context import FSMContext
-
+from aiogram import F, Router
 from aiogram.enums import ChatType
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from bot.keyboards import reply, inline
-from bot.locales.loader import t, get_user_lang
-from bot.utils.db_helpers import resolve_user, get_schedule, get_rating, get_settings
-from bot.utils.helpers import format_phone, lesson_num, days_uz, today_uz
-
-from firebase_client import db
+from bot.keyboards import inline, reply
+from bot.locales.loader import get_user_lang, t
+from bot.utils.btn_texts import variants
+from bot.utils.db_helpers import get_rating, get_schedule, get_settings, resolve_user
+from bot.utils.helpers import days_uz, format_phone, lesson_num, today_uz
 
 log = logging.getLogger(__name__)
 router = Router()
 
+AI_BTNS = variants("btn_ai")
+SETTINGS_BTNS = variants("btn_settings")
 
-# ============================================================
-# YORDAMCHI: foydalanuvchini aniqlash
-# ============================================================
+
 def _resolve_user(tg_id: int) -> dict | None:
-    """tgId bo'yicha foydalanuvchi va roli (student/parent/teacher/admin)."""
     return resolve_user(tg_id)
 
 
-# ============================================================
-# /menu va "Sozlamalar" / orqaga
-# ============================================================
 @router.message(Command("menu"))
 async def cmd_menu(message: Message):
-    user = _resolve_user(message.from_user.id)
+    tg_id = message.from_user.id
+    user = _resolve_user(tg_id)
     if not user:
-        await message.answer(t("user_not_found", tg_id=message.from_user.id))
+        await message.answer(t("user_not_found", tg_id=tg_id))
         return
     role = user.get("role", "student")
     name = user.get("fullName") or user.get("name") or "Foydalanuvchi"
@@ -49,14 +44,12 @@ async def cmd_menu(message: Message):
     }.get(role, "role_student")
 
     text = (
-        f"{t(role_key, tg_id=message.from_user.id)}\n\n"
-        + t("welcome_user", tg_id=message.from_user.id,
-            name=name, class_name=class_name)
+        f"{t(role_key, tg_id=tg_id)}\n\n"
+        + t("welcome_user", tg_id=tg_id, name=name, class_name=class_name)
         + "\n\n"
-        + t("menu_title", tg_id=message.from_user.id)
+        + t("menu_title", tg_id=tg_id)
     )
-
-    await message.answer(text, reply_markup=reply.get_menu_by_role(role, message.from_user.id))
+    await message.answer(text, reply_markup=reply.get_menu_by_role(role, tg_id))
 
 
 @router.message(Command("help"))
@@ -65,21 +58,44 @@ async def cmd_help(message: Message):
     if message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
         await message.answer(t("help_group", tg_id=tg_id))
         return
-    await message.answer(
-        "ℹ️ <b>Yordam</b>\n\n"
-        "Quyidagi buyruqlar mavjud:\n"
-        "• /start — boshlash\n"
-        "• /menu — asosiy menyu\n"
-        "• /help — yordam\n"
-        "• /settings — sozlamalar\n"
-        "• /language — tilni o'zgartirish\n\n"
-        "Menyu tugmalaridan ham foydalanishingiz mumkin.",
-    )
+
+    lang = get_user_lang(tg_id)
+    if lang == "ru":
+        text = (
+            "❄️ <b>Помощь</b>\n\n"
+            "• /start — запуск\n"
+            "• /menu — главное меню\n"
+            "• /qanday — как работает бот и рейтинг\n"
+            "• /topshiriqlar — последовательные задания\n"
+            "• /testlar — тесты по предметам\n"
+            "• /language — сменить язык (uz / ўз / ru)\n"
+            "• /help — помощь"
+        )
+    elif lang == "uz-cyrl":
+        text = (
+            "❄️ <b>Ёрдам</b>\n\n"
+            "• /start — бошлаш\n"
+            "• /menu — асосий меню\n"
+            "• /qanday — бот ва рейтинг қандай ишлаши\n"
+            "• /topshiriqlar — кетма-кет топшириқлар\n"
+            "• /testlar — билим тестлари\n"
+            "• /language — тилни ўзгартириш (uz / ўз / ru)\n"
+            "• /help — ёрдам"
+        )
+    else:
+        text = (
+            "❄️ <b>Yordam</b>\n\n"
+            "• /start — boshlash\n"
+            "• /menu — asosiy menyu\n"
+            "• /qanday — bot va reyting qanday ishlashi\n"
+            "• /topshiriqlar — ketma-ket topshiriqlar\n"
+            "• /testlar — bilim testlari\n"
+            "• /language — tilni o'zgartirish (uz / ўз / ru)\n"
+            "• /help — yordam"
+        )
+    await message.answer(text)
 
 
-# ============================================================
-# GURUHDA ISHLAYDIGAN BUYRUQLAR (rolga bog'liq emas — sinf umumiy)
-# ============================================================
 @router.message(Command("jadval"), F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}))
 async def cmd_group_schedule(message: Message):
     s = get_settings()
@@ -95,7 +111,7 @@ async def cmd_group_schedule(message: Message):
         by_day.setdefault(day, []).append(l)
 
     today = today_uz()
-    text = f"📅 <b>{class_id} — Haftalik jadval</b>\n\n"
+    text = f"❄️ <b>{class_id} — Haftalik jadval</b>\n\n"
     for day in days_uz():
         if day not in by_day:
             continue
@@ -117,11 +133,14 @@ async def cmd_group_rating(message: Message):
         return
 
     medals = ["🥇", "🥈", "🥉"]
-    text = "🏆 <b>Sinf reytingi</b>\n\n"
+    text = "🏆 <b>Sinf reytingi (Kunlik + BSB + CHSB + Topshiriq + Test)</b>\n\n"
     for i, r in enumerate(rating[:10]):
-        prefix = medals[i] if i < 3 else f"{i+1}."
-        text += f"{prefix} {r['fullName']} — <b>{r['avg']}</b>\n"
-
+        prefix = medals[i] if i < 3 else f"{i + 1}."
+        text += (
+            f"{prefix} {r['fullName']} — <b>{r['totalPoints']} ball</b> "
+            f"(o'rt. {r['avg']})\n"
+        )
+    text += "\n💰 Oy g'olibiga — <b>Pul mukofoti</b>!"
     await message.answer(text)
 
 
@@ -133,14 +152,7 @@ async def cmd_language(message: Message):
     )
 
 
-# ============================================================
-# SOZLAMALAR tugmasi
-# ============================================================
-@router.message(F.text.in_({
-    "⚙️ Sozlamalar", "⚙ Sozlamalar", "Sozlamalar",
-    "⚙️ Настройки", "Настройки",
-    "⚙️ Созламалар", "Созламалар",
-}))
+@router.message(F.text.in_(SETTINGS_BTNS))
 async def handle_settings(message: Message):
     tg_id = message.from_user.id
     lang = get_user_lang(tg_id)
@@ -148,7 +160,7 @@ async def handle_settings(message: Message):
     role = (user or {}).get("role", "student")
 
     text = (
-        "⚙️ <b>Sozlamalar</b>\n\n"
+        f"{t('settings_title', tg_id=tg_id)}\n\n"
         f"🌐 Til: <b>{lang}</b>\n"
         f"👤 Rol: <b>{role}</b>\n"
     )
@@ -159,19 +171,27 @@ async def handle_settings(message: Message):
         if user.get("phone"):
             text += f"📞 Telefon: <b>{format_phone(user['phone'])}</b>\n"
 
-    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🌐 Tilni o'zgartirish", callback_data="settings:lang")],
-        [InlineKeyboardButton(text="🔄 Menyu yangilash", callback_data="settings:menu")],
+        [
+            InlineKeyboardButton(
+                text=t("change_language", tg_id=tg_id),
+                callback_data="settings:lang",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="🔄 Menyu yangilash",
+                callback_data="settings:menu",
+            )
+        ],
     ])
-
     await message.answer(text, reply_markup=kb)
 
 
 @router.callback_query(F.data == "settings:lang")
 async def settings_lang(callback):
     await callback.message.answer(
-        "🌐 <b>Tilni tanlang</b>",
+        "🌐 <b>Tilni tanlang</b> / <b>Выберите язык</b>",
         reply_markup=inline.language_keyboard(),
     )
     await callback.answer()
@@ -188,12 +208,7 @@ async def settings_menu(callback):
     await callback.answer()
 
 
-# ============================================================
-# AI tugmasi
-# ============================================================
-@router.message(F.text.in_({
-    "🤖 AI", "🤖 AI yordamchi", "AI", "🤖 ИИ", "ИИ", "🤖 АИ",
-}))
+@router.message(F.text.in_(AI_BTNS))
 async def handle_ai_button(message: Message, state: FSMContext):
     from bot.handlers.ai import start_ai_chat
     await start_ai_chat(message, state)
