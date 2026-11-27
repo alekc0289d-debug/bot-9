@@ -2,28 +2,30 @@
 
 import logging
 
-from aiogram import Router, F
+from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from bot.locales.loader import t
 from bot.utils.btn_texts import variants
 from bot.utils.db_helpers import (
-    get_student_by_tg, get_grades, get_schedule, calc_student_stats,
+    calc_complex_rating,
+    calc_student_stats,
+    get_rating,
     get_recent_grades,
+    get_schedule,
+    get_student_by_tg,
 )
+from bot.utils.helpers import days_uz, format_score, lesson_num, score_emoji, today_uz
 from bot.utils.role_guard import RoleIs
-from bot.utils.helpers import lesson_num
-from bot.utils.helpers import score_emoji, format_score, get_type_label
 
 log = logging.getLogger(__name__)
 router = Router()
 
-# Locale fayllaridan avtomatik — reply.py dagi tugma bilan doim mos keladi
 CHILD_BTNS = variants("btn_child")
 PARENT_GRADES = variants("btn_parent_grades")
 PARENT_ATT = variants("btn_parent_attendance")
 PARENT_SCHED = variants("btn_parent_schedule")
+PARENT_HW = variants("btn_homework")
 PARENT_RATE = variants("btn_parent_rating")
 PARENT_CONTACT = variants("btn_contact")
 
@@ -31,17 +33,17 @@ _ROLE = RoleIs("parent")
 
 
 def _child(message: Message):
-    """Ota-onaning farzandini topish (o'z tgId si yoki telefon orqali)."""
-    # Avval tgId bo'yicha student
     st = get_student_by_tg(message.from_user.id)
     if st:
         return st
-    # keyin parent sifatida bog'langan
     from firebase_client import db
     try:
-        snap = list(db().collection("students")
-                    .where("parentTgId", "==", message.from_user.id)
-                    .limit(1).stream())
+        snap = list(
+            db().collection("students")
+            .where("parentTgId", "==", message.from_user.id)
+            .limit(1)
+            .stream()
+        )
         if snap:
             d = snap[0].to_dict()
             d["id"] = snap[0].id
@@ -51,45 +53,41 @@ def _child(message: Message):
     return None
 
 
-# ============================================================
-# FARZANDIM
-# ============================================================
 @router.message(Command("farzandim"), _ROLE)
 @router.message(F.text.in_(CHILD_BTNS), _ROLE)
 async def show_child(message: Message):
     st = _child(message)
     if not st:
         await message.answer(
-            "❌ Farzandingiz topilmadi.\n"
-            "Iltimos, /start orqali ro'yxatdan o'ting."
+            "❌ Farzandingiz topilmadi. Iltimos, /start orqali ro'yxatdan o'ting."
         )
         return
 
     stats = calc_student_stats(st["id"])
+    comp = calc_complex_rating(st["id"])
     recent = get_recent_grades(st["id"], days=7)
 
     text = (
         f"👦 <b>{st.get('fullName', '—')}</b>\n"
         f"🏫 Sinf: {st.get('classId', '—')}\n\n"
-        f"📈 O'rtacha baho: <b>{stats['avg']}</b>\n"
-        f"📝 Jami baholar: <b>{stats['count']}</b>\n\n"
+        f"🏆 Kompleks ball: <b>{comp['totalPoints']}</b>\n"
+        f"📈 Kunlik o'rtacha: <b>{stats['avg']}</b> ({stats['count']} ta)\n"
+        f"🎯 Topshiriq: <b>{comp['questPoints']}</b> · 📝 Test: <b>{comp['quizPoints']}</b>\n\n"
     )
-
     if recent:
         text += "🕒 <b>So'nggi 7 kun:</b>\n"
         for g in recent[:5]:
             emoji = score_emoji(g.get("score"))
-            text += (f"{emoji} {g.get('date')} — {g.get('subject')}: "
-                     f"<b>{format_score(g)}</b>\n")
+            text += (
+                f"{emoji} {g.get('date')} — {g.get('subject')}: "
+                f"<b>{format_score(g)}</b>\n"
+            )
     else:
         text += "ℹ️ So'nggi 7 kunda yangi baho yo'q."
 
     await message.answer(text)
 
 
-# ============================================================
-# FARZAND BAHOLARI
-# ============================================================
 @router.message(Command("baholar"), _ROLE)
 @router.message(F.text.in_(PARENT_GRADES), _ROLE)
 async def show_child_grades(message: Message):
@@ -103,9 +101,6 @@ async def show_child_grades(message: Message):
     await message.answer(today_grades_text(st, message.from_user.id, title=title))
 
 
-# ============================================================
-# FARZAND DAVOMATI
-# ============================================================
 @router.message(F.text.in_(PARENT_ATT), _ROLE)
 async def show_child_attendance(message: Message):
     st = _child(message)
@@ -115,9 +110,11 @@ async def show_child_attendance(message: Message):
 
     from firebase_client import db
     try:
-        snap = list(db().collection("attendance")
-                    .where("studentId", "==", st["id"])
-                    .stream())
+        snap = list(
+            db().collection("attendance")
+            .where("studentId", "==", st["id"])
+            .stream()
+        )
         records = [{"id": s.id, **s.to_dict()} for s in snap]
     except Exception:
         records = []
@@ -134,20 +131,20 @@ async def show_child_attendance(message: Message):
         f"📔 <b>{st.get('fullName')} — Davomat</b>\n\n"
         f"✅ Kelgan: <b>{present}</b>\n"
         f"❌ Kelmagan: <b>{absent}</b>\n\n"
-        "<b>So'nggi yozuvlar:</b>\n"
     )
     for r in records[:15]:
         status = r.get("status", "—")
-        emoji = {"present": "✅", "absent": "❌", "late": "⏰",
-                 "excused": "🟡"}.get(status, "⚪️")
+        emoji = {
+            "present": "✅",
+            "absent": "❌",
+            "late": "⏰",
+            "excused": "🟡",
+        }.get(status, "⚪️")
         text += f"{emoji} {r.get('date')} — {status}\n"
 
     await message.answer(text)
 
 
-# ============================================================
-# FARZAND JADVALI
-# ============================================================
 @router.message(F.text.in_(PARENT_SCHED), _ROLE)
 async def show_child_schedule(message: Message):
     st = _child(message)
@@ -157,7 +154,6 @@ async def show_child_schedule(message: Message):
 
     class_id = st.get("classId", "9-A")
     lessons = get_schedule(class_id)
-
     if not lessons:
         await message.answer(f"📅 {class_id} jadvali hozircha yuklanmagan.")
         return
@@ -167,7 +163,6 @@ async def show_child_schedule(message: Message):
         day = l.get("dayOfWeek") or l.get("day") or "—"
         by_day.setdefault(day, []).append(l)
 
-    from bot.utils.helpers import days_uz, today_uz
     text = f"📅 <b>{st.get('fullName')} — {class_id}</b>\n\n"
     today = today_uz()
     for day in days_uz():
@@ -176,17 +171,43 @@ async def show_child_schedule(message: Message):
         mark = " 🔸" if day == today else ""
         text += f"<b>{day}{mark}</b>\n"
         for l in sorted(by_day[day], key=lesson_num):
-            num = lesson_num(l) or "—"
-            subj = l.get("subject") or "—"
-            text += f"  {num}. {subj}\n"
+            text += f"  {lesson_num(l) or '—'}. {l.get('subject') or '—'}\n"
         text += "\n"
 
     await message.answer(text)
 
 
-# ============================================================
-# FARZAND REYTINGI
-# ============================================================
+@router.message(F.text.in_(PARENT_HW), _ROLE)
+async def show_child_homework(message: Message):
+    st = _child(message)
+    if not st:
+        await message.answer("❌ Farzandingiz topilmadi.")
+        return
+
+    from firebase_client import db
+    try:
+        snap = list(
+            db().collection("homework")
+            .where("classId", "==", st.get("classId", "9-A"))
+            .stream()
+        )
+        hw = [{"id": s.id, **s.to_dict()} for s in snap]
+    except Exception:
+        hw = []
+
+    if not hw:
+        await message.answer("📚 Hozircha uy vazifasi yo'q.")
+        return
+
+    hw.sort(key=lambda x: x.get("date", ""), reverse=True)
+    text = f"📚 <b>{st.get('classId')} — Uy vazifalari</b>\n\n"
+    for h in hw[:15]:
+        task = h.get("task") or h.get("text") or "—"
+        text += f"📖 <b>{h.get('subject', '—')}</b> ({h.get('date', '—')})\n{task}\n\n"
+
+    await message.answer(text)
+
+
 @router.message(F.text.in_(PARENT_RATE), _ROLE)
 async def show_child_rating(message: Message):
     st = _child(message)
@@ -194,31 +215,29 @@ async def show_child_rating(message: Message):
         await message.answer("❌ Farzandingiz topilmadi.")
         return
 
-    from bot.utils.db_helpers import get_rating
     rating = get_rating(st.get("classId", "9-A"))
     if not rating:
         await message.answer("🏆 Reyting hozircha yo'q.")
         return
 
-    my_rank = next((i + 1 for i, r in enumerate(rating)
-                    if r["id"] == st["id"]), None)
-
-    text = f"🏆 <b>{st.get('classId')} — Reyting</b>\n\n"
+    my_rank = next(
+        (i + 1 for i, r in enumerate(rating) if r["id"] == st["id"]),
+        None,
+    )
+    text = f"🏆 <b>{st.get('classId')} — Kompleks reyting</b>\n\n"
     if my_rank:
         text += f"🎯 Farzandingiz: <b>#{my_rank}</b>\n\n"
 
     medals = ["🥇", "🥈", "🥉"]
     for i, r in enumerate(rating[:10]):
-        prefix = medals[i] if i < 3 else f"{i+1}."
+        prefix = medals[i] if i < 3 else f"{i + 1}."
         me = " ← <b>farzandingiz</b>" if r["id"] == st["id"] else ""
-        text += f"{prefix} {r['fullName']} — <b>{r['avg']}</b>{me}\n"
+        text += f"{prefix} {r['fullName']} — <b>{r['totalPoints']} ball</b>{me}\n"
 
+    text += "\n💰 Oy g'olibiga — <b>Pul mukofoti</b>!"
     await message.answer(text)
 
 
-# ============================================================
-# ALOQA (o'qituvchi bilan)
-# ============================================================
 @router.message(F.text.in_(PARENT_CONTACT), _ROLE)
 async def show_contact(message: Message):
     from bot.utils.db_helpers import get_settings
