@@ -501,3 +501,41 @@ async def admin_report(message: Message):
     if n:
         text += f"📈 O'rtacha: <b>{round(total_avg / n, 2)}</b>\n"
     await message.answer(text)
+@router.message(Command("test_och"), _ROLE)
+async def admin_clear_quiz_cooldown(message: Message):
+    if not _is_admin(message):
+        return
+    from firebase_admin import firestore
+    from firebase_client import db
+
+    cleared = 0
+    for d in db().collection("quiz_results").stream():
+        if (d.to_dict() or {}).get("cooldownUntil"):
+            d.reference.update({"cooldownUntil": firestore.DELETE_FIELD})
+            cleared += 1
+    await message.answer(f"✅ Kutish holati bekor qilindi ({cleared} ta o'quvchi uchun test ochildi).")
+
+
+@router.message(Command("viktorina_boshla"), _ROLE)
+async def admin_force_viktorina(message: Message):
+    if not _is_admin(message):
+        return
+    from datetime import datetime, timezone
+    from firebase_admin import firestore
+    from firebase_client import db
+    from bot.config import CLASS_NAME
+
+    client = db()
+    rooms = list(
+        client.collection("viktorina_rooms")
+        .where("classId", "==", CLASS_NAME)
+        .order_by("createdAt", direction=firestore.Query.DESCENDING)
+        .limit(1)
+        .stream()
+    )
+    if not rooms or rooms[0].to_dict().get("status") != "lobby":
+        await message.answer("ℹ️ Hozir kutish holatidagi viktorina xonasi yo'q.")
+        return
+
+    rooms[0].reference.set({"startsAt": datetime.now(timezone.utc)}, merge=True)
+    await message.answer("⚡ Viktorina kutmasdan darhol boshlandi!")
