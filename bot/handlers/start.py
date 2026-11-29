@@ -1,4 +1,4 @@
-"""Handler: /start, til tanlash, telefon raqam, rol aniqlash."""
+"""Handler: /start, /start viktorina, til tanlash, telefon raqam, rol aniqlash."""
 
 import asyncio
 import logging
@@ -7,9 +7,15 @@ from datetime import datetime, timezone
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import CommandObject, CommandStart
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    WebAppInfo,
+)
 
-from bot.config import CLASS_NAME
+from bot.config import CLASS_NAME, VIKTORINA_APP_URL
 from bot.keyboards import inline, reply
 from bot.locales.loader import set_user_lang, t
 from bot.utils.db_helpers import invalidate_user_cache, resolve_user, save_user_lang
@@ -33,6 +39,26 @@ async def cmd_start(message: Message, command: CommandObject, bot: Bot):
 
     tg_id = message.from_user.id
     existing = await asyncio.to_thread(find_user_by_tg, tg_id)
+
+    # Guruhdagi "⚡ Viktorina Arenaga kirish" tugmasi orqali kelganda
+    if command.args == "viktorina" and existing:
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="⚡ Viktorina Arenani ochish",
+                    web_app=WebAppInfo(url=VIKTORINA_APP_URL),
+                )
+            ]
+        ])
+        await message.answer(
+            "⚡ <b>Viktorina Arena</b>\n\n"
+            "30 soniya kutish xonasi, personaj tanlash (🐺🦊🐉) va Blooket o'yinlari tayyor!\n"
+            "Kirish uchun tugmani bosing 👇",
+            reply_markup=kb,
+            protect_content=True,
+        )
+        return
+
     if existing:
         await show_role_menu(message, existing)
         return
