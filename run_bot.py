@@ -21,6 +21,7 @@ from bot.handlers import (
 from bot.instance import bot, dp, log
 from bot.scheduler import daily, daily_grades, monthly, weekly
 from bot.utils.lang_mw import LangMiddleware
+from bot.utils.quiz_reset import reset_legacy_quiz_scores
 
 dp.update.outer_middleware(LangMiddleware())
 
@@ -44,6 +45,7 @@ async def main():
     log.info("✅ Bot: @%s (%s)", me.username, me.full_name)
 
     await setup_commands(bot)
+    await reset_legacy_quiz_scores(bot)
 
     daily.start()
     daily_grades.start()
