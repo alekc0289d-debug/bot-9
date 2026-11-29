@@ -11,11 +11,19 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 ADMIN_TG_ID = int(os.getenv("ADMIN_TG_ID") or 0)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
-# Telegram Mini App test sahifasi manzili
+# Telegram Mini App manzillari
 MINI_APP_URL = os.getenv(
     "MINI_APP_URL",
     "https://school-65-uz.netlify.app/quiz-app",
 )
+VIKTORINA_APP_URL = os.getenv(
+    "VIKTORINA_APP_URL",
+    "https://school-65-uz.netlify.app/viktorina-app",
+)
+
+# Ixtiyoriy: Worker API manzili va token
+WORKER_API_URL = os.getenv("WORKER_API_URL", "").rstrip("/")
+API_ADMIN_TOKEN = os.getenv("API_ADMIN_TOKEN", "")
 
 # Tillar
 LANGUAGES = {
@@ -34,4 +42,4 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 AI_DAILY_LIMIT = 20
 
 # Bot versiyasi
-BOT_VERSION = "1.1.0"
+BOT_VERSION = "1.2.0"
