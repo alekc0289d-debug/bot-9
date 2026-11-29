@@ -5,16 +5,29 @@ from datetime import datetime, timezone
 
 from aiogram import F, Router
 from aiogram.enums import ChatType
-from aiogram.filters import ChatMemberUpdatedFilter, Command, CommandObject, IS_MEMBER, IS_NOT_MEMBER
+from aiogram.filters import (
+    ChatMemberUpdatedFilter,
+    Command,
+    CommandObject,
+    IS_MEMBER,
+    IS_NOT_MEMBER,
+)
 from aiogram.types import (
     ChatMemberUpdated,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
+    WebAppInfo,
 )
 
+from bot.config import VIKTORINA_APP_URL
 from bot.keyboards import inline
-from bot.utils.db_helpers import get_all_students, get_schedule, get_settings
+from bot.utils.db_helpers import (
+    get_all_students,
+    get_schedule,
+    get_settings,
+    get_student_by_tg,
+)
 from bot.utils.helpers import lesson_num, today_uz
 from firebase_client import db
 
@@ -100,7 +113,9 @@ async def cmd_group_today(message: Message):
         if (l.get("dayOfWeek") or l.get("day")) == today
     ]
     if not lessons:
-        await message.answer(f"❄️ Bugun <b>{today}</b> — dars jadvali bo'sh (dam olish kuni).")
+        await message.answer(
+            f"❄️ Bugun <b>{today}</b> — dars jadvali bo'sh (dam olish kuni)."
+        )
         return
 
     lessons.sort(key=lesson_num)
@@ -137,6 +152,31 @@ async def cmd_group_viktorina(message: Message):
         "• Nusxa olish va chiqish qat'iyan taqiqlanadi (10 daq cheklov!)\n\n"
         "Kirish uchun tugmani bosing 👇",
         reply_markup=kb,
+    )
+
+
+@router.message(Command("viktorina", "quiz"), F.chat.type == ChatType.PRIVATE)
+async def cmd_private_viktorina(message: Message):
+    """Shaxsiy chatda ham /viktorina yozilsa to'g'ridan-to'g'ri Mini App tugmasini chiqaradi."""
+    st = get_student_by_tg(message.from_user.id)
+    if not st:
+        await message.answer("❌ Avval /start orqali ro'yxatdan o'ting.")
+        return
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="⚡ Viktorina Arenani ochish",
+                web_app=WebAppInfo(url=VIKTORINA_APP_URL),
+            )
+        ]
+    ])
+    await message.answer(
+        "⚡ <b>Viktorina Arena</b>\n\n"
+        "30 soniya kutish xonasi, personaj tanlash (🐺🦊🐉) va Blooket o'yinlari tayyor!\n"
+        "Kirish uchun tugmani bosing 👇",
+        reply_markup=kb,
+        protect_content=True,
     )
 
 
