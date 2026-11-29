@@ -4,8 +4,7 @@ Ketma-ket topshiriqlar tizimi.
 Qoidalar:
 1. O'quvchi topshiriqlarni faqat ketma-ketlikda (1 -> 2 -> 3 ...) bajarishi mumkin.
    1-ni bajarmasdan 2-ga o'ta olmaydi.
-2. Agar oldin bajarilgan topshiriqning sharti buzilsa (masalan, 1-topshiriqda
-   onasining boti bloklansa yoki o'quvchi o'zi botni bloklasa):
+2. Agar oldin bajarilgan topshiriqning sharti buzilsa:
    - Faqat o'sha buzilgan topshiriq 'completed' dan olib tashlanadi (faqat
      uning balli olib qo'yiladi), qolgan bajarilgan topshiriqlar saqlanadi.
    - O'quvchi yana o'sha buzilgan topshiriqqa qaytadi va uni tuzatmaguncha
@@ -34,7 +33,10 @@ def _check_q1_family_bot(ctx: dict) -> bool:
 
 def _check_q2_first_quiz(ctx: dict) -> bool:
     best = ctx["quiz"].get("bestByTopic") or {}
-    return any((v.get("percent") or 0) >= 60 for v in best.values())
+    return any(
+        v.get("mode") == "miniapp" and (v.get("percent") or 0) >= 60
+        for v in best.values()
+    )
 
 
 def _check_q3_math_9(ctx: dict) -> bool:
@@ -69,7 +71,11 @@ def _check_q6_lang_8(ctx: dict) -> bool:
 
 def _check_q7_three_quizzes(ctx: dict) -> bool:
     best = ctx["quiz"].get("bestByTopic") or {}
-    passed = sum(1 for v in best.values() if (v.get("percent") or 0) >= 70)
+    passed = sum(
+        1
+        for v in best.values()
+        if v.get("mode") == "miniapp" and (v.get("percent") or 0) >= 70
+    )
     return passed >= 3
 
 
@@ -116,11 +122,14 @@ QUESTS = [
     {
         "id": "q2",
         "order": 2,
-        "title": "📝 Ilk bilim testi",
-        "description": "Botdagi «📝 Testlar» bo'limidan istalgan 1 ta fandan test yechib kamida 60% natija oling.",
-        "hint": "Menyudan «📝 Testlar» tugmasini bosing va birorta fan testini ishlang.",
+        "title": "📝 Ilk bilim testi (Mini App)",
+        "description": (
+            "Himoyalangan Mini App («📝 Testlar») orqali istalgan 1 ta fandan "
+            "test yechib kamida 60% natija oling."
+        ),
+        "hint": "Menyudan «📝 Testlar» tugmasini bosing va Mini App testini ishlang.",
         "points": 15,
-        "can_break": False,
+        "can_break": True,
         "check": _check_q2_first_quiz,
     },
     {
@@ -167,10 +176,10 @@ QUESTS = [
         "id": "q7",
         "order": 7,
         "title": "🎓 Test ustasi (3 ta fan)",
-        "description": "«📝 Testlar» bo'limida kamida 3 ta har xil fandan 70%+ natija ko'rsating.",
+        "description": "Himoyalangan Mini App'da kamida 3 ta har xil fandan 70%+ natija ko'rsating.",
         "hint": "3 ta alohida fan testini 70% va undan yuqori natija bilan yakunlang.",
         "points": 25,
-        "can_break": False,
+        "can_break": True,
         "check": _check_q7_three_quizzes,
     },
     {
@@ -245,10 +254,6 @@ def _load_context(student: dict, include_rank: bool = True) -> dict:
 
 
 def evaluate_quests(student: dict, attempt_advance: bool = False) -> dict:
-    """
-    Topshiriqlar holatini tekshiradi, buzilganini qaytaradi, tuzatilganini
-    tiklaydi va (attempt_advance=True bo'lsa) joriy bosqichni tekshirib ochadi.
-    """
     sid = student["id"]
     client = db()
     ref = client.collection("student_quests").document(sid)
@@ -265,7 +270,6 @@ def evaluate_quests(student: dict, attempt_advance: bool = False) -> dict:
     newly_repaired = []
     newly_completed = None
 
-    # 1. Ilgari bajarilgan topshiriqlar buzilgan-buzilmaganini tekshirish
     for qid in list(completed.keys()):
         qdef = QUESTS_BY_ID.get(qid)
         if not qdef or not qdef["can_break"]:
@@ -281,7 +285,6 @@ def evaluate_quests(student: dict, attempt_advance: bool = False) -> dict:
                 broken.append(qid)
             newly_broken.append(qdef)
 
-    # 2. Buzilgan topshiriqlar tuzatilgan-tuzatilmaganini tekshirish
     for qid in list(broken):
         qdef = QUESTS_BY_ID.get(qid)
         if not qdef:
@@ -300,7 +303,6 @@ def evaluate_quests(student: dict, attempt_advance: bool = False) -> dict:
             }
             newly_repaired.append(qdef)
 
-    # 3. Joriy faol topshiriqni aniqlash
     def _find_active():
         for q in QUESTS:
             if q["id"] in broken:
@@ -312,7 +314,6 @@ def evaluate_quests(student: dict, attempt_advance: bool = False) -> dict:
 
     active_q, is_broken_active = _find_active()
 
-    # 4. Buzilgan topshiriq bo'lmasa va tekshirish so'ralgan bo'lsa, faqat JORIY bosqichni ochamiz
     if attempt_advance and active_q and not is_broken_active and not newly_repaired:
         try:
             if active_q["check"](ctx):
