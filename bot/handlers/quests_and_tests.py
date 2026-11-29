@@ -1,25 +1,24 @@
-"""O'quvchi topshiriqlari (ketma-ket, buziladigan), testlar va 3 tilli 'Qanday ishlaydi?'."""
+"""O'quvchi topshiriqlari, Himoyalangan Mini App Testlar va 3 tilli 'Qanday ishlaydi?'."""
 
 import logging
-from datetime import datetime, timezone
 
 from aiogram import F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
-
-from bot.data.quizzes import QUIZ_TOPICS, TOPICS_BY_ID
-from bot.keyboards.inline import (
-    how_it_works_keyboard,
-    quest_keyboard,
-    quiz_question_keyboard,
-    quiz_topics_keyboard,
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    WebAppInfo,
 )
+
+from bot.config import MINI_APP_URL
+from bot.keyboards.inline import how_it_works_keyboard, quest_keyboard
 from bot.locales.loader import get_user_lang
 from bot.utils.btn_texts import variants
-from bot.utils.db_helpers import get_student_by_tg, invalidate_user_cache
+from bot.utils.db_helpers import get_student_by_tg
 from bot.utils.quests import QUESTS, evaluate_quests
 from bot.utils.role_guard import RoleIs
 from firebase_client import db
@@ -31,10 +30,6 @@ QUEST_BTNS = variants("btn_quests")
 TEST_BTNS = variants("btn_tests")
 HOW_BTNS = variants("btn_how")
 _STUDENT = RoleIs("student")
-
-
-class QuizStates(StatesGroup):
-    answering = State()
 
 
 def _tr(tg_id: int, uz: str, cyrl: str, ru: str) -> str:
@@ -67,7 +62,7 @@ _HOW_TOPICS = {
             "2️⃣ <b>BSB:</b> o'rtacha foiz × 0.5 (maks. 50 ball)\n"
             "3️⃣ <b>CHSB:</b> o'rtacha foiz × 0.7 (maks. 70 ball)\n"
             "4️⃣ <b>Topshiriqlar:</b> bajarilgan topshiriqlar ballari\n"
-            "5️⃣ <b>Testlar:</b> har bir fan testidagi eng yaxshi ballaringiz\n\n"
+            "5️⃣ <b>Testlar:</b> Mini App orqali har bir fandan eng yaxshi ballaringiz\n\n"
             "💡 Faol bo'lsangiz, test va topshiriqlar orqali Top-1 ga chiqishingiz mumkin!"
         ),
         "uz-cyrl": (
@@ -77,7 +72,7 @@ _HOW_TOPICS = {
             "2️⃣ <b>БСБ:</b> ўртача фоиз × 0.5 (макс. 50 балл)\n"
             "3️⃣ <b>ЧСБ:</b> ўртача фоиз × 0.7 (макс. 70 балл)\n"
             "4️⃣ <b>Топшириқлар:</b> бажарилган топшириқлар баллари\n"
-            "5️⃣ <b>Тестлар:</b> ҳар бир фан тестидаги энг яхши балларингиз\n\n"
+            "5️⃣ <b>Тестлар:</b> Mini App орқали ҳар бир фандан энг яхши балларингиз\n\n"
             "💡 Фаол бўлсангиз, тест ва топшириқлар орқали 1-ўринга чиқишингиз мумкин!"
         ),
         "ru": (
@@ -87,7 +82,7 @@ _HOW_TOPICS = {
             "2️⃣ <b>BSB (СОР):</b> средний % × 0.5 (макс. 50)\n"
             "3️⃣ <b>CHSB (СОЧ):</b> средний % × 0.7 (макс. 70)\n"
             "4️⃣ <b>Задания:</b> баллы за выполненные квесты\n"
-            "5️⃣ <b>Тесты:</b> лучшие результаты по каждому предмету\n\n"
+            "5️⃣ <b>Тесты:</b> лучшие результаты в защищённом Mini App\n\n"
             "💡 Решая тесты и задания, можно подняться на 1-е место!"
         ),
     },
@@ -144,35 +139,41 @@ _HOW_TOPICS = {
     },
     "tests": {
         "uz": (
-            "📝 <b>Testlar va Guruh viktorinalari</b>\n\n"
-            "• Shaxsiy chatda «📝 Testlar» orqali 6 ta fandan test ishlashingiz mumkin.\n"
-            "• Har bir fan uchun eng yuqori natijangiz reytingga qo'shiladi (maks. 20 balldan).\n"
-            "• Sinf guruhida /viktorina buyrug'i orqali tezkor savollarga javob berib topshiriq bajarishingiz mumkin."
+            "🔒 <b>Himoyalangan Mini App Testlar</b>\n\n"
+            "• Testlar Telegram Mini App ichida maxsus nazorat ostida o'tkaziladi.\n"
+            "• Savollar nusxalanmaydigan Canvas rasm va suv belgisi bilan chiqadi.\n"
+            "• Har bir savolga <b>20 soniya</b> beriladi.\n"
+            "• Ilovadan chiqish, ekranni bo'lish (split-screen) yoki AI oynasini ochish "
+            "urinishni <b>darhol 0 ball bilan bekor qiladi</b>!"
         ),
         "uz-cyrl": (
-            "📝 <b>Тестлар ва Гуруҳ викториналари</b>\n\n"
-            "• Шахсий чатда «📝 Тестлар» орқали 6 та фандан тест ишлашингиз мумкин.\n"
-            "• Ҳар бир фан учун энг юқори натижангиз рейтингга қўшилади (макс. 20 баллдан).\n"
-            "• Синф гуруҳида /viktorina буйруғи орқали тезкор саволларга жавоб бериб топшириқ бажаришингиз мумкин."
+            "🔒 <b>Ҳимояланган Mini App Тестлар</b>\n\n"
+            "• Тестлар Telegram Mini App ичида махсус назорат остида ўтказилади.\n"
+            "• Саволлар нусхаланмайдиган Canvas расм ва сув белгиси билан чиқади.\n"
+            "• Ҳар бир саволга <b>20 сония</b> берилади.\n"
+            "• Иловадан чиқиш, экранни бўлиш ёки AI ойнасини очиш уринишни "
+            "<b>дарҳол 0 балл билан бекор қилади</b>!"
         ),
         "ru": (
-            "📝 <b>Тесты и групповые викторины</b>\n\n"
-            "• В личном чате в разделе «📝 Тесты» доступны тесты по 6 предметам.\n"
-            "• В рейтинг идёт лучший результат по каждому предмету (до 20 баллов).\n"
-            "• В группе класса команда /viktorina запускает викторину, засчитывающуюся в задания."
+            "🔒 <b>Защищённые тесты Mini App</b>\n\n"
+            "• Тесты проходят внутри Telegram Mini App под строгим контролем.\n"
+            "• Вопросы рисуются на защищённом Canvas с водяным знаком (копирование отключено).\n"
+            "• На каждый вопрос даётся <b>20 секунд</b>.\n"
+            "• Выход из приложения, разделение экрана или открытие AI "
+            "<b>немедленно аннулируют попытку (0 баллов)</b>!"
         ),
     },
     "system": {
         "uz": (
             "🤖 <b>eMaktab, Bildirishnomalar va AI</b>\n\n"
             "• Baholaringiz va dars jadvalingiz eMaktab'dan avtomatik yangilanadi.\n"
-            "• Har kuni soat 13:00 da bugungi darslar bo'yicha baholar (yoki «baho yo'q») yuboriladi.\n"
+            "• Har kuni soat 13:00 da bugungi darslar bo'yicha baholar yuboriladi.\n"
             "• «🤖 AI Yordamchi» dars va uy vazifalarini tushuntirib beradi (guruhda /savol orqali)."
         ),
         "uz-cyrl": (
             "🤖 <b>eMaktab, Билдиришномалар ва AI</b>\n\n"
             "• Баҳоларингиз ва дарс жадвалингиз eMaktab'дан автоматик янгиланади.\n"
-            "• Ҳар куни соат 13:00 да бугунги дарслар бўйича баҳолар (ёки «баҳо йўқ») юборилади.\n"
+            "• Ҳар куни соат 13:00 да бугунги дарслар бўйича баҳолар юборилади.\n"
             "• «🤖 AI Ёрдамчи» дарс ва уй вазифаларини тушунтириб беради (гуруҳда /savol орқали)."
         ),
         "ru": (
@@ -299,6 +300,7 @@ async def show_quests(message: Message):
     await message.answer(
         _format_quest_screen(tg_id, res),
         reply_markup=quest_keyboard(tg_id),
+        protect_content=True,
     )
 
 
@@ -377,15 +379,8 @@ async def cb_quest_list(callback: CallbackQuery):
 
 
 # ============================================================
-# TESTLAR (Shaxsiy chat)
+# HIMOYALANGAN MINI APP TESTLAR
 # ============================================================
-def _get_student_quiz_best(student_id: str) -> dict:
-    doc = db().collection("quiz_results").document(student_id).get()
-    if doc.exists:
-        return (doc.to_dict() or {}).get("bestByTopic") or {}
-    return {}
-
-
 @router.message(Command("testlar"), F.chat.type == ChatType.PRIVATE, _STUDENT)
 @router.message(F.text.in_(TEST_BTNS), F.chat.type == ChatType.PRIVATE, _STUDENT)
 async def show_tests_menu(message: Message, state: FSMContext):
@@ -396,159 +391,65 @@ async def show_tests_menu(message: Message, state: FSMContext):
         await message.answer("❌ /start")
         return
 
-    best = _get_student_quiz_best(st["id"])
+    doc = db().collection("quiz_results").document(st["id"]).get()
+    best = (doc.to_dict() if doc.exists else {}).get("bestByTopic") or {}
     total_pts = round(sum(float(v.get("points") or 0) for v in best.values()), 1)
+
     text = _tr(
         tg_id,
         uz=(
-            f"📝 <b>Bilim testlari</b>\n\n"
-            f"To'plangan test ballingiz: <b>{total_pts}</b>\n"
-            "Fanni tanlang (har bir fan 5 savol, maks. 20 ball):"
+            f"🔒 <b>Himoyalangan Testlar (Telegram Mini App)</b>\n\n"
+            f"💰 Joriy test ballingiz: <b>{total_pts}</b>\n\n"
+            "⚠️ <b>Qoidalar:</b>\n"
+            "• Har bir savolga 20 soniya beriladi.\n"
+            "• Nusxa ko'chirish (Copy) va matn belgilash o'chirilgan.\n"
+            "• Test paytida boshqa ilovaga chiqish, ekranni bo'lish yoki AI ochish "
+            "urinishni darhol bekor qiladi (0 ball)!\n\n"
+            "Boshlash uchun pastdagi tugmani bosing 👇"
         ),
         cyrl=(
-            f"📝 <b>Билим тестлари</b>\n\n"
-            f"Тўпланган тест баллингиз: <b>{total_pts}</b>\n"
-            "Фанни танланг (ҳар бир фан 5 савол, макс. 20 балл):"
+            f"🔒 <b>Ҳимояланган Тестлар (Telegram Mini App)</b>\n\n"
+            f"💰 Жорий тест баллингиз: <b>{total_pts}</b>\n\n"
+            "⚠️ <b>Қоидалар:</b>\n"
+            "• Ҳар бир саволга 20 сония берилади.\n"
+            "• Нусха кўчириш (Copy) ва матн белгилаш ўчирилган.\n"
+            "• Тест пайтида бошқа иловага чиқиш, экранни бўлиш ёки AI очиш "
+            "уринишни дарҳол бекор қилади (0 балл)!\n\n"
+            "Бошлаш учун пастдаги тугмани босинг 👇"
         ),
         ru=(
-            f"📝 <b>Тесты по предметам</b>\n\n"
-            f"Ваши баллы за тесты: <b>{total_pts}</b>\n"
-            "Выберите предмет (по 5 вопросов, макс. 20 баллов):"
+            f"🔒 <b>Защищённые тесты (Telegram Mini App)</b>\n\n"
+            f"💰 Ваши баллы за тесты: <b>{total_pts}</b>\n\n"
+            "⚠️ <b>Правила:</b>\n"
+            "• На каждый вопрос даётся 20 секунд.\n"
+            "• Копирование и выделение текста отключены.\n"
+            "• Выход из приложения, разделение экрана или открытие AI "
+            "немедленно аннулируют попытку (0 баллов)!\n\n"
+            "Нажмите кнопку ниже для старта 👇"
         ),
     )
-    await message.answer(text, reply_markup=quiz_topics_keyboard(QUIZ_TOPICS, best))
 
-
-async def _send_quiz_question(message: Message, topic: dict, q_idx: int, tg_id: int):
-    q = topic["questions"][q_idx]
-    total = len(topic["questions"])
-    label = _tr(tg_id, "Savol", "Савол", "Вопрос")
-    text = (
-        f"{topic['icon']} <b>{topic['title']}</b>\n"
-        f"❓ {label} {q_idx + 1}/{total}:\n\n"
-        f"<b>{q['q']}</b>"
-    )
-    await message.edit_text(
-        text,
-        reply_markup=quiz_question_keyboard(topic["id"], q_idx, q["options"], tg_id),
-    )
-
-
-@router.callback_query(F.data.startswith("quiz:start:"))
-async def cb_quiz_start(callback: CallbackQuery, state: FSMContext):
-    topic_id = callback.data.split(":")[2]
-    topic = TOPICS_BY_ID.get(topic_id)
-    if not topic:
-        await callback.answer("Topilmadi", show_alert=True)
-        return
-    await state.set_state(QuizStates.answering)
-    await state.update_data(topic_id=topic_id, q_idx=0, correct_cnt=0, log_lines=[])
-    await _send_quiz_question(callback.message, topic, 0, callback.from_user.id)
-    await callback.answer()
-
-
-@router.callback_query(F.data == "quiz:cancel")
-async def cb_quiz_cancel(callback: CallbackQuery, state: FSMContext):
-    await state.clear()
-    await callback.message.edit_text(
-        _tr(
-            callback.from_user.id,
-            "❌ Test bekor qilindi.",
-            "❌ Тест бекор қилинди.",
-            "❌ Тест отменён.",
-        )
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("quiz:ans:"))
-async def cb_quiz_answer(callback: CallbackQuery, state: FSMContext):
-    tg_id = callback.from_user.id
-    parts = callback.data.split(":")
-    topic_id, q_idx, chosen = parts[2], int(parts[3]), int(parts[4])
-
-    data = await state.get_data()
-    if data.get("topic_id") != topic_id or data.get("q_idx") != q_idx:
-        await callback.answer(
-            _tr(
-                tg_id,
-                "Test eskirgan, /testlar orqali qayta boshlang.",
-                "Тест эскирган, /testlar орқали қайта бошланг.",
-                "Тест устарел, начните заново через /testlar.",
-            ),
-            show_alert=True,
-        )
-        return
-
-    topic = TOPICS_BY_ID.get(topic_id)
-    if not topic:
-        await state.clear()
-        return
-
-    q = topic["questions"][q_idx]
-    is_ok = chosen == q["correct"]
-    correct_cnt = data.get("correct_cnt", 0) + (1 if is_ok else 0)
-    log_lines = list(data.get("log_lines") or [])
-    mark = "✅" if is_ok else "❌"
-    log_lines.append(f"{mark} {q_idx + 1}. {q['explain']}")
-
-    next_idx = q_idx + 1
-    if next_idx < len(topic["questions"]):
-        await state.update_data(q_idx=next_idx, correct_cnt=correct_cnt, log_lines=log_lines)
-        await callback.answer("✅" if is_ok else "❌")
-        await _send_quiz_question(callback.message, topic, next_idx, tg_id)
-        return
-
-    await state.clear()
-    total_q = len(topic["questions"])
-    percent = round(correct_cnt / total_q * 100)
-    points = round(correct_cnt / total_q * topic["max_points"], 1)
-
-    st = get_student_by_tg(tg_id)
-    if st:
-        ref = db().collection("quiz_results").document(st["id"])
-        snap = ref.get()
-        existing = snap.to_dict() if snap.exists else {}
-        best_map = dict(existing.get("bestByTopic") or {})
-        prev = best_map.get(topic_id) or {}
-        if points >= float(prev.get("points") or 0):
-            best_map[topic_id] = {
-                "percent": percent,
-                "points": points,
-                "correct": correct_cnt,
-                "total": total_q,
-                "updatedAt": datetime.now(timezone.utc).isoformat(),
-            }
-        ref.set({
-            "studentId": st["id"],
-            "bestByTopic": best_map,
-            "attemptsCount": int(existing.get("attemptsCount") or 0) + 1,
-            "updatedAt": datetime.now(timezone.utc),
-        }, merge=True)
-        invalidate_user_cache(tg_id)
-        try:
-            evaluate_quests(st, attempt_advance=True)
-        except Exception as e:
-            log.warning("Quizdan keyin quest tekshirish xato: %s", e)
-
-    summary = _tr(
+    btn_label = _tr(
         tg_id,
-        uz=(
-            f"❄️ <b>{topic['icon']} {topic['title']} — Natija</b>\n\n"
-            f"✅ To'g'ri javoblar: <b>{correct_cnt}/{total_q}</b> ({percent}%)\n"
-            f"💰 Ball: <b>+{points}</b>\n\n"
-        ),
-        cyrl=(
-            f"❄️ <b>{topic['icon']} {topic['title']} — Натижа</b>\n\n"
-            f"✅ Тўғри жавоблар: <b>{correct_cnt}/{total_q}</b> ({percent}%)\n"
-            f"💰 Балл: <b>+{points}</b>\n\n"
-        ),
-        ru=(
-            f"❄️ <b>{topic['icon']} {topic['title']} — Результат</b>\n\n"
-            f"✅ Правильных ответов: <b>{correct_cnt}/{total_q}</b> ({percent}%)\n"
-            f"💰 Баллы: <b>+{points}</b>\n\n"
-        ),
-    ) + "\n".join(log_lines)
+        "🔒 Himoyalangan testni ochish",
+        "🔒 Ҳимояланган тестни очиш",
+        "🔒 Открыть защищённый тест",
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=btn_label, web_app=WebAppInfo(url=MINI_APP_URL))]
+    ])
+    await message.answer(text, reply_markup=kb, protect_content=True)
 
-    await callback.message.edit_text(summary)
-    await callback.answer("🏁")
+
+@router.callback_query(F.data.startswith("quiz:"))
+async def cb_legacy_quiz_disabled(callback: CallbackQuery):
+    tg_id = callback.from_user.id
+    await callback.answer(
+        _tr(
+            tg_id,
+            "🔒 Eski testlar yopildi! Menyudan «📝 Testlar» orqali himoyalangan Mini App'ni oching.",
+            "🔒 Эски тестлар ёпилди! Менюдан «📝 Тестлар» орқали ҳимояланган Mini App'ни очинг.",
+            "🔒 Старые тесты закрыты! Откройте защищённый Mini App через «📝 Тесты».",
+        ),
+        show_alert=True,
+    )
