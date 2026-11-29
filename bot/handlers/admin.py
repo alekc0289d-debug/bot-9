@@ -10,7 +10,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot.config import ADMIN_TG_ID
+from bot.config import ADMIN_TG_ID, CLASS_NAME
 from bot.keyboards import inline
 from bot.utils.btn_texts import variants
 from bot.utils.db_helpers import (
@@ -501,6 +501,8 @@ async def admin_report(message: Message):
     if n:
         text += f"📈 O'rtacha: <b>{round(total_avg / n, 2)}</b>\n"
     await message.answer(text)
+
+
 @router.message(Command("test_och"), _ROLE)
 async def admin_clear_quiz_cooldown(message: Message):
     if not _is_admin(message):
@@ -513,17 +515,17 @@ async def admin_clear_quiz_cooldown(message: Message):
         if (d.to_dict() or {}).get("cooldownUntil"):
             d.reference.update({"cooldownUntil": firestore.DELETE_FIELD})
             cleared += 1
-    await message.answer(f"✅ Kutish holati bekor qilindi ({cleared} ta o'quvchi uchun test ochildi).")
+    await message.answer(
+        f"✅ Kutish holati bekor qilindi ({cleared} ta o'quvchi uchun test ochildi)."
+    )
 
 
 @router.message(Command("viktorina_boshla"), _ROLE)
 async def admin_force_viktorina(message: Message):
     if not _is_admin(message):
         return
-    from datetime import datetime, timezone
     from firebase_admin import firestore
     from firebase_client import db
-    from bot.config import CLASS_NAME
 
     client = db()
     rooms = list(
@@ -537,5 +539,8 @@ async def admin_force_viktorina(message: Message):
         await message.answer("ℹ️ Hozir kutish holatidagi viktorina xonasi yo'q.")
         return
 
-    rooms[0].reference.set({"startsAt": datetime.now(timezone.utc)}, merge=True)
+    rooms[0].reference.set(
+        {"startsAt": datetime.now(timezone.utc), "forceStart": True},
+        merge=True,
+    )
     await message.answer("⚡ Viktorina kutmasdan darhol boshlandi!")
