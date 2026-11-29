@@ -1,45 +1,35 @@
-"""Bot konfiguratsiyasi."""
-
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_dotenv(Path(__file__).parent / ".env")
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-ADMIN_TG_ID = int(os.getenv("ADMIN_TG_ID") or 0)
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
-# Telegram Mini App manzillari
-MINI_APP_URL = os.getenv(
-    "MINI_APP_URL",
-    "https://school-65-uz.netlify.app/quiz-app",
-)
-VIKTORINA_APP_URL = os.getenv(
-    "VIKTORINA_APP_URL",
-    "https://school-65-uz.netlify.app/viktorina-app",
-)
+@dataclass(frozen=True)
+class S:
+    emaktab_login_url: str = os.getenv("EMAKTAB_LOGIN_URL", "")
+    emaktab_home_url: str = os.getenv("EMAKTAB_HOME_URL", "")
 
-# Ixtiyoriy: Worker API manzili va token
-WORKER_API_URL = os.getenv("WORKER_API_URL", "").rstrip("/")
-API_ADMIN_TOKEN = os.getenv("API_ADMIN_TOKEN", "")
+    firebase_credentials: str = os.getenv("FIREBASE_CREDENTIALS", "")
+    firebase_credentials_json: str = os.getenv("FIREBASE_CREDENTIALS_JSON", "")
 
-# Tillar
-LANGUAGES = {
-    "uz": "🇺🇿 O'zbekcha",
-    "uz-cyrl": "🇺🇿 Ўзбекча",
-    "ru": "🇷🇺 Русский",
-}
-DEFAULT_LANG = "uz"
+    encryption_key: str = os.environ["EMAKTAB_ENC_KEY"]
 
-# Maktab
-SCHOOL_NAME = "Maktab"
-CLASS_NAME = os.getenv("CLASS_ID", "9-A")
+    # Telegram Mini App initData imzosini tekshirish uchun (Bot bilan bir xil)
+    bot_token: str = os.getenv("BOT_TOKEN", "")
 
-# AI
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-AI_DAILY_LIMIT = 20
+    batch_size: int = int(os.getenv("SYNC_BATCH_SIZE", "40"))
+    headless: bool = os.getenv("CHROME_HEADLESS", "true").lower() == "true"
+    class_id: str = os.getenv("CLASS_ID", "9-A")
+    api_admin_token: str = os.getenv("API_ADMIN_TOKEN", "")
+    allowed_origins: str = os.getenv("ALLOWED_ORIGINS", "*")
+    debug_html: bool = os.getenv("EMAKTAB_DEBUG_HTML", "false").lower() == "true"
 
-# Bot versiyasi
-BOT_VERSION = "1.2.0"
+    quiet_start_hour: int = int(os.getenv("QUIET_START_HOUR", "0"))
+    quiet_end_hour: int = int(os.getenv("QUIET_END_HOUR", "7"))
+    quiet_block_register: bool = os.getenv("QUIET_BLOCK_REGISTER", "false").lower() == "true"
+
+
+settings = S()
