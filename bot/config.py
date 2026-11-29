@@ -21,7 +21,7 @@ VIKTORINA_APP_URL = os.getenv(
     "https://school-65-uz.netlify.app/viktorina-app",
 )
 
-# Ixtiyoriy: Worker API manzili va token
+# Ixtiyoriy Worker API manzili
 WORKER_API_URL = os.getenv("WORKER_API_URL", "").rstrip("/")
 API_ADMIN_TOKEN = os.getenv("API_ADMIN_TOKEN", "")
 
