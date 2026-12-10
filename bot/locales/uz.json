@@ -12,6 +12,7 @@
   "role_admin": "❄️ Xush kelibsiz, admin!",
   "welcome_user": "🎓 Xush kelibsiz, <b>{name}</b>!\n\n🏫 Sinf: {class_name}",
   "menu_title": "❄️ <b>Asosiy menyu</b>\n\nQuyidagi tugmalardan birini tanlang:",
+  "btn_profile": "📱 Kabinet",
   "btn_grades": "📊 Baholarim",
   "btn_schedule": "📅 Jadvalim",
   "btn_attendance": "📔 Davomatim",
@@ -73,7 +74,7 @@
   "btn_admin_schedule": "📅 Sinf jadvali (admin)",
   "btn_admin_rating": "🏆 Sinf reytingi",
   "no_grade_today": "baho yo'q",
-  "help_group": "❄️ <b>Guruh buyruqlari</b>\n\n• /bugun — bugungi darslar\n• /jadval — haftalik jadval\n• /reyting — kompleks sinf reytingi\n• /viktorina — guruhda tezkor test-viktorina\n• /topshiriqlar — topshiriqlar peshqadamlari\n• /savol matn — AI yordamchidan so'rash\n• /qanday — bot qanday ishlashi\n• /menu — shaxsiy chatda ochish",
+  "help_group": "❄️ <b>Guruh buyruqlari</b>\n\n• /bugun — bugungi darslar\n• /jadval — haftalik jadval\n• /reyting — kompleks sinf reytingi\n• /viktorina — Viktorina Arena (Blooket o'yinlari)\n• /topshiriqlar — topshiriqlar peshqadamlari\n• /savol matn — AI yordamchidan so'rash\n• /qanday — bot qanday ishlashi\n• /menu — shaxsiy chatda ochish",
   "btn_daily_grades": "📅 Kunlik baholar",
   "pick_day": "Qaysi kunni ko'rmoqchisiz?"
 }
