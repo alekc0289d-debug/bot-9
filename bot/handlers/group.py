@@ -1,4 +1,4 @@
-"""Guruh boshqaruvi — tanishtirish, Viktorina Arena (Mini App), AI savol, topshiriqlar va bugungi darslar."""
+"""Guruh boshqaruvi — tanishtirish, Viktorina Arena, Qishki Mafia, AI savol va bugungi darslar."""
 
 import logging
 from datetime import datetime, timezone
@@ -20,7 +20,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-from bot.config import VIKTORINA_APP_URL
+from bot.config import MAFIA_APP_URL, VIKTORINA_APP_URL
 from bot.keyboards import inline
 from bot.utils.db_helpers import (
     get_all_students,
@@ -133,7 +133,6 @@ async def cmd_group_today(message: Message):
 
 @router.message(Command("viktorina", "quiz"), F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}))
 async def cmd_group_viktorina(message: Message):
-    """Guruhda spam qilmasdan 1 ta Viktorina Arena taklif kartochkasini yuboradi."""
     me = await message.bot.get_me()
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
@@ -157,7 +156,6 @@ async def cmd_group_viktorina(message: Message):
 
 @router.message(Command("viktorina", "quiz"), F.chat.type == ChatType.PRIVATE)
 async def cmd_private_viktorina(message: Message):
-    """Shaxsiy chatda ham /viktorina yozilsa to'g'ridan-to'g'ri Mini App tugmasini chiqaradi."""
     st = get_student_by_tg(message.from_user.id)
     if not st:
         await message.answer("❌ Avval /start orqali ro'yxatdan o'ting.")
@@ -177,6 +175,61 @@ async def cmd_private_viktorina(message: Message):
         "Kirish uchun tugmani bosing 👇",
         reply_markup=kb,
         protect_content=True,
+    )
+
+
+# ============================================================
+# QISHKI MAFIA (/mafia) — Rasmiy sinf guruhida TAQIQLANGAN,
+# boshqa har qanday guruhda va shaxsiy chatda RO'YXATDAN O'TISHSIZ ochiq!
+# ============================================================
+@router.message(Command("mafia"), F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}))
+async def cmd_group_mafia(message: Message):
+    s = get_settings()
+    class_gid = str(s.get("classGroupId") or "").strip()
+    if class_gid and str(message.chat.id) == class_gid:
+        await message.answer(
+            "⚠️ <b>Mafia o'yini rasmiy sinf guruhida taqiqlangan!</b>\n\n"
+            "Sinf guruhida faqat darslar, baholar va viktorina o'ynaladi.\n"
+            "Mafiani boshqa istalgan guruhda yoki botning shaxsiy chatida (/mafia) "
+            "xona ochib o'ynashingiz mumkin 🎭"
+        )
+        return
+
+    me = await message.bot.get_me()
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="🕵️‍♂️ Mafia o'yiniga qo'shilish",
+                url=f"https://t.me/{me.username}?start=mafia_{message.chat.id}",
+            )
+        ]
+    ])
+    await message.answer(
+        "🕵️‍♂️❄️ <b>QISHKI MAFIA: SIRLI SHAHARCHA</b>\n\n"
+        "🎭 <b>Rollar:</b> Don, Mafiya, Komissar, Doktor, Chalg'ituvchi, Qasoskor, Qishki Maniak!\n"
+        "🔎 <b>Muzli Iz:</b> Har tongda dalillar tahlili\n"
+        "👻 <b>Arvohlar:</b> O'lganlar uchun maxfiy chat va kuzatuv\n"
+        "✅ <b>Ro'yxatdan o'tish shart emas</b> — hamma o'ynay oladi!\n\n"
+        "Kirish uchun tugmani bosing 👇",
+        reply_markup=kb,
+    )
+
+
+@router.message(Command("mafia"), F.chat.type == ChatType.PRIVATE)
+async def cmd_private_mafia(message: Message):
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="🕵️‍♂️ Qishki Mafiani ochish",
+                web_app=WebAppInfo(url=MAFIA_APP_URL),
+            )
+        ]
+    ])
+    await message.answer(
+        "🕵️‍♂️❄️ <b>Qishki Mafia: Sirli Shaharcha</b>\n\n"
+        "• Yangi xona ochib 6 xonali kodni do'stlaringizga yuboring\n"
+        "• Yoki mavjud xona kodi bilan kiring (ro'yxatdan o'tish shart emas!)",
+        reply_markup=kb,
     )
 
 
