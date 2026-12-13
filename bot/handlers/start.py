@@ -1,4 +1,4 @@
-"""Handler: /start, /start viktorina, /start mafia, til tanlash, telefon raqam, rol aniqlash."""
+"""Handler: /start, /start mafia, /start viktorina, til tanlash, telefon raqam, rol aniqlash."""
 
 import asyncio
 import logging
@@ -18,7 +18,12 @@ from aiogram.types import (
 from bot.config import CLASS_NAME, MAFIA_APP_URL, VIKTORINA_APP_URL
 from bot.keyboards import inline, reply
 from bot.locales.loader import set_user_lang, t
-from bot.utils.db_helpers import get_settings, invalidate_user_cache, resolve_user, save_user_lang
+from bot.utils.db_helpers import (
+    get_settings,
+    invalidate_user_cache,
+    resolve_user,
+    save_user_lang,
+)
 from bot.utils.helpers import format_phone, normalize_phone
 from bot.utils.quests import evaluate_quests
 from firebase_client import db
@@ -42,13 +47,15 @@ async def cmd_start(message: Message, command: CommandObject, bot: Bot):
 
     # MAFIA — ro'yxatdan o'tish MAJBURIY EMAS (hamma darhol kira oladi!)
     if args == "mafia" or args.startswith("mafia_"):
-        gid = args.split("_", 1)[1] if "_" in args else ""
-        if gid:
+        sub = args.split("_", 1)[1] if "_" in args else ""
+        if sub.startswith("r") and len(sub) > 1:
+            url = f"{MAFIA_APP_URL}?room={sub[1:]}"
+        elif sub:
             class_gid = str((get_settings() or {}).get("classGroupId") or "").strip()
-            if class_gid and gid == class_gid:
+            if class_gid and sub == class_gid:
                 await message.answer("⚠️ Mafia o'yini rasmiy sinf guruhida taqiqlangan!")
                 return
-            url = f"{MAFIA_APP_URL}?group={gid}"
+            url = f"{MAFIA_APP_URL}?group={sub}"
         else:
             url = MAFIA_APP_URL
 
