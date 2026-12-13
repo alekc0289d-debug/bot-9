@@ -1,4 +1,4 @@
-"""Handler: /start, /start viktorina, til tanlash, telefon raqam, rol aniqlash."""
+"""Handler: /start, /start viktorina, /start mafia, til tanlash, telefon raqam, rol aniqlash."""
 
 import asyncio
 import logging
@@ -15,10 +15,10 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-from bot.config import CLASS_NAME, VIKTORINA_APP_URL
+from bot.config import CLASS_NAME, MAFIA_APP_URL, VIKTORINA_APP_URL
 from bot.keyboards import inline, reply
 from bot.locales.loader import set_user_lang, t
-from bot.utils.db_helpers import invalidate_user_cache, resolve_user, save_user_lang
+from bot.utils.db_helpers import get_settings, invalidate_user_cache, resolve_user, save_user_lang
 from bot.utils.helpers import format_phone, normalize_phone
 from bot.utils.quests import evaluate_quests
 from firebase_client import db
@@ -38,10 +38,33 @@ async def cmd_start(message: Message, command: CommandObject, bot: Bot):
         return
 
     tg_id = message.from_user.id
+    args = (command.args or "").strip()
+
+    # MAFIA — ro'yxatdan o'tish MAJBURIY EMAS (hamma darhol kira oladi!)
+    if args == "mafia" or args.startswith("mafia_"):
+        gid = args.split("_", 1)[1] if "_" in args else ""
+        if gid:
+            class_gid = str((get_settings() or {}).get("classGroupId") or "").strip()
+            if class_gid and gid == class_gid:
+                await message.answer("⚠️ Mafia o'yini rasmiy sinf guruhida taqiqlangan!")
+                return
+            url = f"{MAFIA_APP_URL}?group={gid}"
+        else:
+            url = MAFIA_APP_URL
+
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🕵️‍♂️ Qishki Mafiani ochish", web_app=WebAppInfo(url=url))]
+        ])
+        await message.answer(
+            "🕵️‍♂️❄️ <b>Qishki Mafia: Sirli Shaharcha</b>\n\n"
+            "O'yin xonasiga kirish uchun pastdagi tugmani bosing (ro'yxatdan o'tish shart emas!) 👇",
+            reply_markup=kb,
+        )
+        return
+
     existing = await asyncio.to_thread(find_user_by_tg, tg_id)
 
-    # Guruhdagi "⚡ Viktorina Arenaga kirish" tugmasi orqali kelganda
-    if command.args == "viktorina" and existing:
+    if args == "viktorina" and existing:
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [
                 InlineKeyboardButton(
