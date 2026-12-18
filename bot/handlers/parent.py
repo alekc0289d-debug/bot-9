@@ -8,6 +8,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, W
 
 from bot.config import STUDENT_APP_URL
 from bot.locales.loader import get_user_lang
+from bot.scheduler.daily_grades import grade_message_with_payment, payment_reminder_kb
 from bot.utils.btn_texts import variants
 from bot.utils.db_helpers import (
     calc_complex_rating,
@@ -101,6 +102,7 @@ async def show_parent_payment(message: Message):
     total_st = len(get_all_students(class_id))
 
     status_line = "✅ <b>To'langan</b>" if paid else "⏳ <b>To'lov kutilmoqda</b>"
+    kb = None if paid else payment_reminder_kb("parent", message.from_user.id)
     await message.answer(
         f"💰 <b>Oylik to'lov ({month})</b>\n\n"
         f"👦 Farzandingiz: <b>{st.get('fullName', '—')}</b>\n"
@@ -109,7 +111,8 @@ async def show_parent_payment(message: Message):
         f"📊 <b>Sinf G'aznasi:</b>\n"
         f"• To'laganlar: <b>{paid_cnt}/{total_st}</b>\n"
         f"• Yig'ilgan: <b>{collected:,} so'm</b>\n"
-        f"• 🏆 Pul mukofoti fondi: <b>{prize_fund:,} so'm</b>"
+        f"• 🏆 Pul mukofoti fondi: <b>{prize_fund:,} so'm</b>",
+        reply_markup=kb,
     )
 
 
@@ -146,8 +149,13 @@ async def show_child_grades(message: Message):
     if not st:
         await message.answer("❌ Farzandingiz topilmadi.")
         return
-    from bot.scheduler.daily_grades import today_grades_text
-    await message.answer(today_grades_text(st, message.from_user.id, title=f"📊 <b>{st.get('fullName')} — bugungi baholar</b>"))
+    text, kb = grade_message_with_payment(
+        st,
+        message.from_user.id,
+        role="parent",
+        title=f"📊 <b>{st.get('fullName')} — bugungi baholar</b>",
+    )
+    await message.answer(text, reply_markup=kb)
 
 
 @router.message(F.text.in_(PARENT_ATT), _ROLE)
