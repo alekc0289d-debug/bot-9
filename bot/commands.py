@@ -26,6 +26,7 @@ DEFAULT_COMMANDS = [
 
 PRIVATE_COMMANDS = DEFAULT_COMMANDS + [
     BotCommand(command="kabinet", description="Shaxsiy kabinet (Mini App)"),
+    BotCommand(command="tatil", description="Qishki Ta'til o'yinlari"),
     BotCommand(command="baholarim", description="Baholarim"),
     BotCommand(command="jadvalim", description="Dars jadvalim"),
     BotCommand(command="topshiriqlar", description="Ketma-ket topshiriqlar"),
