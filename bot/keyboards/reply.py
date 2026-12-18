@@ -32,30 +32,33 @@ def student_menu(tg_id: int):
         keyboard=[
             [
                 KeyboardButton(text=t("btn_profile", tg_id=tg_id)),
+                KeyboardButton(text=t("btn_tatil", tg_id=tg_id)),
+            ],
+            [
                 KeyboardButton(text=t("btn_grades", tg_id=tg_id)),
+                KeyboardButton(text=t("btn_schedule", tg_id=tg_id)),
             ],
             [
                 KeyboardButton(text=t("btn_quests", tg_id=tg_id)),
                 KeyboardButton(text=t("btn_tests", tg_id=tg_id)),
             ],
             [
-                KeyboardButton(text=t("btn_schedule", tg_id=tg_id)),
                 KeyboardButton(text=t("btn_rating", tg_id=tg_id)),
-            ],
-            [
                 KeyboardButton(text=t("btn_daily_grades", tg_id=tg_id)),
+            ],
+            [
                 KeyboardButton(text=t("btn_homework", tg_id=tg_id)),
-            ],
-            [
                 KeyboardButton(text=t("btn_attendance", tg_id=tg_id)),
+            ],
+            [
                 KeyboardButton(text=t("btn_payments", tg_id=tg_id)),
-            ],
-            [
                 KeyboardButton(text=t("btn_achievements", tg_id=tg_id)),
-                KeyboardButton(text=t("btn_ai", tg_id=tg_id)),
             ],
             [
+                KeyboardButton(text=t("btn_ai", tg_id=tg_id)),
                 KeyboardButton(text=t("btn_how", tg_id=tg_id)),
+            ],
+            [
                 KeyboardButton(text=t("btn_settings", tg_id=tg_id)),
             ],
         ],
