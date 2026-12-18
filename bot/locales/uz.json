@@ -13,6 +13,7 @@
   "welcome_user": "🎓 Xush kelibsiz, <b>{name}</b>!\n\n🏫 Sinf: {class_name}",
   "menu_title": "❄️ <b>Asosiy menyu</b>\n\nQuyidagi tugmalardan birini tanlang:",
   "btn_profile": "📱 Kabinet",
+  "btn_tatil": "☃️ Ta'til O'yinlari",
   "btn_grades": "📊 Baholarim",
   "btn_schedule": "📅 Jadvalim",
   "btn_attendance": "📔 Davomatim",
