@@ -1,7 +1,8 @@
-"""Kunlik vazifalar + Davomat & To'lov xabarnomalari — APScheduler."""
+"""Kunlik vazifalar + Davomat, To'lov va Saytdan kelgan buyruqlar."""
 
 import asyncio
 import logging
+from datetime import datetime, timezone
 
 from aiogram.exceptions import TelegramForbiddenError
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -15,6 +16,7 @@ from bot.utils.db_helpers import (
     get_schedule,
     get_settings,
     get_student,
+    is_holiday_active,
     mark_bot_blocked,
 )
 from bot.utils.helpers import TASHKENT_TZ, lesson_num, now_tashkent, today_uz
@@ -39,7 +41,7 @@ async def _safe_send(bot, tg_id: int, text: str):
 
 
 async def dispatch_pending_notifications():
-    """Admin saytdan Davomat yoki To'lov kiritganda darhol ota-ona va o'quvchiga xabar yuboradi."""
+    """Davomat, To'lov cheklari va Admin paneldan kelgan buyruqlarni bajaradi."""
     bot = _get_bot()
     client = db()
 
@@ -69,12 +71,11 @@ async def dispatch_pending_notifications():
                     f"Holat: <b>{status_uz}</b>",
                 )
                 await asyncio.sleep(0.05)
-
             doc.reference.set({"notified": True}, merge=True)
     except Exception as e:
         log.warning("dispatch attendance xato: %s", e)
 
-    # 2. To'lov cheklari (2 000 so'm)
+    # 2. To'lov cheklari
     try:
         pay_docs = list(client.collection("payments").where("notified", "==", False).limit(50).stream())
         for doc in pay_docs:
@@ -100,10 +101,25 @@ async def dispatch_pending_notifications():
     except Exception as e:
         log.warning("dispatch payments xato: %s", e)
 
+    # 3. Admin paneldan yuborilgan tezkor buyruqlar (masalan: To'lamaganlarga jarima xabari)
+    try:
+        cmd_docs = list(client.collection("bot_commands_queue").where("done", "==", False).limit(10).stream())
+        for cdoc in cmd_docs:
+            cdata = cdoc.to_dict() or {}
+            if cdata.get("type") == "send_unpaid_penalties":
+                from bot.scheduler.monthly import send_unpaid_month_end_penalties
+                await send_unpaid_month_end_penalties(target_month=cdata.get("month"), force=True)
+            cdoc.reference.set({"done": True, "executedAt": datetime.now(timezone.utc)}, merge=True)
+    except Exception as e:
+        log.warning("bot_commands_queue xato: %s", e)
+
 
 async def send_morning_schedule():
     try:
         s = get_settings()
+        if is_holiday_active(s):
+            log.info("send_morning_schedule o'tkazib yuborildi — ta'til rejimi")
+            return
         gid = s.get("classGroupId")
         if not gid:
             return
@@ -126,6 +142,8 @@ async def send_evening_report():
         return
     try:
         s = get_settings()
+        if is_holiday_active(s):
+            return
         students = get_all_students(s.get("className", "9-A"))
         avgs = [calc_student_stats(st["id"])["avg"] for st in students]
         avgs = [a for a in avgs if a > 0]
@@ -144,6 +162,8 @@ async def send_evening_report():
 async def send_homework_reminder():
     try:
         s = get_settings()
+        if is_holiday_active(s):
+            return
         students = get_all_students(s.get("className", "9-A"))
         for st in students:
             tg = st.get("tgId")
@@ -177,4 +197,4 @@ def stop():
     global _scheduler
     if _scheduler:
         _scheduler.shutdown()
-        _scheduler = None
+        _scheduler = Noneass
