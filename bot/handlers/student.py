@@ -1,4 +1,4 @@
-"""O'quvchi handlerlari: kabinet, baholar, jadval, davomat, uy vazifasi, reyting, to'lov, yutuqlar."""
+"""O'quvchi handlerlari: kabinet, qishki ta'til, baholar, jadval, davomat, uy vazifasi, reyting, to'lov."""
 
 import logging
 from datetime import timedelta
@@ -7,8 +7,9 @@ from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
-from bot.config import STUDENT_APP_URL
+from bot.config import STUDENT_APP_URL, TATIL_APP_URL
 from bot.locales.loader import get_user_lang, t
+from bot.scheduler.daily_grades import grade_message_with_payment, payment_reminder_kb
 from bot.utils.btn_texts import variants
 from bot.utils.db_helpers import (
     calc_complex_rating,
@@ -19,13 +20,14 @@ from bot.utils.db_helpers import (
     get_settings,
     get_student_by_tg,
 )
-from bot.utils.helpers import days_uz, lesson_num, now_tashkent, today_uz
+from bot.utils.helpers import days_uz, escape_html, lesson_num, now_tashkent, today_uz
 from bot.utils.role_guard import RoleIs
 
 log = logging.getLogger(__name__)
 router = Router()
 
 PROFILE_BTNS = variants("btn_profile")
+TATIL_BTNS = variants("btn_tatil")
 PAY_BTNS = variants("btn_payments")
 GRADE_BTNS = variants("btn_grades")
 SCHED_BTNS = variants("btn_schedule")
@@ -40,6 +42,123 @@ _ROLE = RoleIs("student")
 
 def _student(message: Message):
     return get_student_by_tg(message.from_user.id)
+
+
+def _find_any_linked_student(tg_id: int) -> dict | None:
+    st = get_student_by_tg(tg_id)
+    if st:
+        return st
+    from firebase_client import db
+    try:
+        snap = list(db().collection("students").where("parentTgId", "==", tg_id).limit(1).stream())
+        if snap:
+            d = snap[0].to_dict()
+            d["id"] = snap[0].id
+            return d
+    except Exception:
+        pass
+    return None
+
+
+@router.callback_query(F.data.startswith("pay_info:"))
+async def cb_payment_instructions(callback: CallbackQuery):
+    role = callback.data.split(":", 1)[1]
+    tg_id = callback.from_user.id
+    lang = get_user_lang(tg_id)
+    cfg = get_settings()
+    fee = int(cfg.get("monthlyFee") or 2000)
+
+    st = _find_any_linked_student(tg_id)
+    has_penalty = False
+    penalty_amt = int(cfg.get("penaltyAmount") or 20000)
+    deadline = str(cfg.get("penaltyDeadline") or "").strip()
+
+    if st:
+        from firebase_client import db
+        month = now_tashkent().strftime("%Y-%m")
+        pdoc = db().collection("payments").document(f"{month}_{st['id']}").get()
+        if pdoc.exists:
+            pdata = pdoc.to_dict() or {}
+            if pdata.get("penaltyApplied") and not pdata.get("paid"):
+                has_penalty = True
+                penalty_amt = int(pdata.get("penaltyAmount") or penalty_amt)
+                deadline = str(pdata.get("penaltyDeadline") or deadline).strip()
+
+    extra_uz = f"\n💸 Jarima: <b>{penalty_amt:,} so'm</b>" if has_penalty else ""
+    if has_penalty and deadline:
+        extra_uz += f"\n📅 Oxirgi muddat: <b>{escape_html(deadline)}</b> gacha"
+
+    if role == "parent":
+        if lang == "ru":
+            txt = (
+                f"💳 <b>Ежемесячная оплата ({fee:,} сум)</b>{extra_uz}\n\n"
+                "Уважаемый родитель! <b>Ваш ребёнок должен передать оплату администратору или старосте класса.</b>\n\n"
+                "💰 После подтверждения вам придёт официальный чек в Telegram."
+            )
+        elif lang == "uz-cyrl":
+            txt = (
+                f"💳 <b>Ойлик тўлов ({fee:,} сўм)</b>{extra_uz}\n\n"
+                "Ҳурматли ота-она! <b>Фарзандингиз тўловни админга ёки синф сардорига топшириши керак.</b>\n\n"
+                "💰 Тасдиқлангач сизга расмий чек келади."
+            )
+        else:
+            txt = (
+                f"💳 <b>Oylik to'lov ({fee:,} so'm)</b>{extra_uz}\n\n"
+                "Hurmatli ota-ona! <b>Farzandingiz to'lovni adminga yoki sinf sardoriga topshirishi kerak.</b>\n\n"
+                "💰 Tasdiqlangach sizga rasmiy chek keladi."
+            )
+    else:
+        if lang == "ru":
+            txt = (
+                f"💳 <b>Ежемесячная оплата ({fee:,} сум)</b>{extra_uz}\n\n"
+                "<b>Оплату необходимо передать администратору или старосте класса.</b>\n"
+                "После подтверждения вам придёт чек!"
+            )
+        elif lang == "uz-cyrl":
+            txt = (
+                f"💳 <b>Ойлик тўлов ({fee:,} сўм)</b>{extra_uz}\n\n"
+                "<b>Тўловни админга ёки синф сардорига топширишингиз керак.</b>\n"
+                "Тасдиқлангач сизга чек келади!"
+            )
+        else:
+            txt = (
+                f"💳 <b>Oylik to'lov ({fee:,} so'm)</b>{extra_uz}\n\n"
+                "<b>To'lovni adminga yoki sinf sardoriga topshirishingiz kerak.</b>\n"
+                "Tasdiqlangach sizga chek keladi!"
+            )
+
+    await callback.message.answer(txt)
+    await callback.answer()
+
+
+@router.message(Command("tatil"), _ROLE)
+@router.message(F.text.in_(TATIL_BTNS), _ROLE)
+async def open_tatil_hub(message: Message):
+    tg_id = message.from_user.id
+    st = _student(message)
+    if not st:
+        await message.answer("❌ Siz topilmadingiz. /start ni bosing.")
+        return
+
+    lang = get_user_lang(tg_id)
+    btn_txt = (
+        "☃️ Открыть Зимние игры"
+        if lang == "ru"
+        else ("☃️ Қишки Таътил ўйинларини очиш" if lang == "uz-cyrl" else "☃️ Qishki Ta'til o'yinlarini ochish")
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=btn_txt, web_app=WebAppInfo(url=TATIL_APP_URL))]
+    ])
+    await message.answer(
+        f"☃️❄️ <b>Qishki Ta'til Lageri — {st.get('fullName', '')}</b>\n\n"
+        "Ta'tilda zerikmaslik uchun maxsus o'yinlar (sinf guruhini bezovta qilmasdan):\n"
+        "🎁 <b>Kunlik Qishki Sovg'a</b> (har kuni ball + streak)\n"
+        "🔢 <b>45s Tezkor Hisob</b> (matematik sprint)\n"
+        "🔤 <b>Qishki So'z Topish</b> (anagrammalar)\n"
+        "🏆 <b>Ta'til Top-15 Reytingi</b>\n\n"
+        "Boshlash uchun tugmani bosing 👇",
+        reply_markup=kb,
+    )
 
 
 @router.message(Command("profil", "kabinet"), _ROLE)
@@ -60,8 +179,7 @@ async def open_student_cabinet(message: Message):
         [InlineKeyboardButton(text=btn_txt, web_app=WebAppInfo(url=STUDENT_APP_URL))]
     ])
     await message.answer(
-        f"❄️ <b>{st.get('fullName', '')}</b> — shaxsiy kabinetingiz tayyor.\n\n"
-        "Reyting, topshiriqlar xaritasi, baholar, uy vazifalari va g'azna hisobotini ochish uchun bosing 👇",
+        f"❄️ <b>{st.get('fullName', '')}</b> — shaxsiy kabinetingiz tayyor 👇",
         reply_markup=kb,
     )
 
@@ -84,7 +202,9 @@ async def show_student_payment(message: Message):
 
     client = db()
     my_doc = client.collection("payments").document(f"{month}_{st['id']}").get()
-    paid = bool(my_doc.exists and (my_doc.to_dict() or {}).get("paid"))
+    pdata = my_doc.to_dict() if my_doc.exists else {}
+    paid = bool(pdata.get("paid"))
+    has_pen = not paid and bool(pdata.get("penaltyApplied"))
 
     all_p = [d.to_dict() for d in client.collection("payments").where("month", "==", month).stream()]
     paid_cnt = sum(1 for p in all_p if p.get("paid"))
@@ -93,15 +213,18 @@ async def show_student_payment(message: Message):
     total_st = len(get_all_students(class_id))
 
     status_line = "✅ <b>To'langan</b>" if paid else "⏳ <b>To'lov kutilmoqda</b>"
+    pen_line = f"\n⚠️ Jarima: <b>{int(pdata.get('penaltyAmount') or 20000):,} so'm</b>" if has_pen else ""
+    kb = None if paid else payment_reminder_kb("student", message.from_user.id)
     await message.answer(
         f"💰 <b>Oylik to'lov ({month})</b>\n\n"
         f"👤 {st.get('fullName', '—')}\n"
-        f"💳 Holat: {status_line}\n"
+        f"💳 Holat: {status_line}{pen_line}\n"
         f"💵 Oylik obuna: <b>{fee:,} so'm</b>\n\n"
         f"📊 <b>Sinf G'aznasi:</b>\n"
         f"• To'laganlar: <b>{paid_cnt}/{total_st}</b>\n"
         f"• Yig'ilgan: <b>{collected:,} so'm</b>\n"
-        f"• 🏆 Pul mukofoti fondi: <b>{prize_fund:,} so'm</b>"
+        f"• 🏆 Pul mukofoti fondi: <b>{prize_fund:,} so'm</b>",
+        reply_markup=kb,
     )
 
 
@@ -112,8 +235,8 @@ async def show_grades(message: Message):
     if not st:
         await message.answer("❌ Siz topilmadingiz. /start ni bosing.")
         return
-    from bot.scheduler.daily_grades import today_grades_text
-    await message.answer(today_grades_text(st, message.from_user.id))
+    text, kb = grade_message_with_payment(st, message.from_user.id, role="student")
+    await message.answer(text, reply_markup=kb)
 
 
 @router.message(Command("jadvalim", "jadval"), _ROLE)
