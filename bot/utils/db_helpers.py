@@ -11,6 +11,16 @@ log = logging.getLogger(__name__)
 
 TASHKENT_TZ = timezone(timedelta(hours=5))
 
+UZ_MONTHS = {
+    1: "Yanvar", 2: "Fevral", 3: "Mart", 4: "Aprel",
+    5: "May", 6: "Iyun", 7: "Iyul", 8: "Avgust",
+    9: "Sentabr", 10: "Oktabr", 11: "Noyabr", 12: "Dekabr",
+}
+
+
+def uz_month_name(month_num: int) -> str:
+    return UZ_MONTHS.get(int(month_num), str(month_num))
+
 
 def get_student(student_id: str) -> dict | None:
     try:
@@ -25,7 +35,7 @@ def get_student(student_id: str) -> dict | None:
 
 
 _resolve_cache: dict = {}
-_RESOLVE_TTL = 15  # soniya
+_RESOLVE_TTL = 15
 
 
 def invalidate_user_cache(tg_id: int) -> None:
@@ -56,10 +66,7 @@ def resolve_user(tg_id: int) -> dict | None:
                 found = snap[0].to_dict()
                 found["id"] = snap[0].id
                 found["_coll"] = coll
-                if coll == "students":
-                    found["role"] = role
-                else:
-                    found["role"] = found.get("role") or role
+                found["role"] = role if coll == "students" else (found.get("role") or role)
                 if found.get(lang_key):
                     set_user_lang(tg_id, found[lang_key])
                 break
@@ -70,22 +77,13 @@ def resolve_user(tg_id: int) -> dict | None:
         log.error("resolve_user xato: %s", e)
 
     if ADMIN_TG_ID and tg_id == ADMIN_TG_ID:
-        return {
-            "id": f"admin_{tg_id}",
-            "fullName": "Admin",
-            "role": "admin",
-            "tgId": tg_id,
-        }
+        return {"id": f"admin_{tg_id}", "fullName": "Admin", "role": "admin", "tgId": tg_id}
 
     _resolve_cache[tg_id] = (datetime.now(timezone.utc), None)
     return None
 
 
 def mark_bot_blocked(tg_id: int, blocked: bool) -> None:
-    """
-    Foydalanuvchi botni bloklaganda/blokdan chiqarganda Firestore'ga yozadi
-    va oilaviy bot sharti buzilgan/tiklanganini darhol qayta tekshiradi.
-    """
     affected_students = []
     try:
         client = db()
@@ -95,12 +93,7 @@ def mark_bot_blocked(tg_id: int, blocked: bool) -> None:
             ("staff", "tgId", "botBlocked"),
             ("users", "tgId", "botBlocked"),
         ):
-            for d in (
-                client.collection(coll)
-                .where(field, "==", tg_id)
-                .limit(1)
-                .stream()
-            ):
+            for d in client.collection(coll).where(field, "==", tg_id).limit(1).stream():
                 d.reference.set({flag: blocked}, merge=True)
                 if coll == "students":
                     data = d.to_dict()
@@ -114,7 +107,6 @@ def mark_bot_blocked(tg_id: int, blocked: bool) -> None:
     if affected_students:
         try:
             from bot.utils.quests import evaluate_quests
-
             for st in affected_students:
                 evaluate_quests(st, attempt_advance=False)
         except Exception as e:
@@ -130,12 +122,7 @@ def save_user_lang(tg_id: int, lang: str) -> None:
             ("staff", "tgId", "lang"),
             ("users", "tgId", "lang"),
         ):
-            for d in (
-                client.collection(coll)
-                .where(field, "==", tg_id)
-                .limit(1)
-                .stream()
-            ):
+            for d in client.collection(coll).where(field, "==", tg_id).limit(1).stream():
                 d.reference.set({key: lang}, merge=True)
         invalidate_user_cache(tg_id)
     except Exception as e:
@@ -144,12 +131,7 @@ def save_user_lang(tg_id: int, lang: str) -> None:
 
 def get_student_by_tg(tg_id: int) -> dict | None:
     try:
-        snap = list(
-            db().collection("students")
-            .where("tgId", "==", tg_id)
-            .limit(1)
-            .stream()
-        )
+        snap = list(db().collection("students").where("tgId", "==", tg_id).limit(1).stream())
         if snap:
             d = snap[0].to_dict()
             d["id"] = snap[0].id
@@ -162,17 +144,8 @@ def get_student_by_tg(tg_id: int) -> dict | None:
 def get_student_by_phone(phone: str) -> dict | None:
     try:
         client = db()
-        for field, role in (
-            ("phone", "student"),
-            ("motherPhone", "parent"),
-            ("fatherPhone", "parent"),
-        ):
-            snap = list(
-                client.collection("students")
-                .where(field, "==", phone)
-                .limit(1)
-                .stream()
-            )
+        for field, role in (("phone", "student"), ("motherPhone", "parent"), ("fatherPhone", "parent")):
+            snap = list(client.collection("students").where(field, "==", phone).limit(1).stream())
             if snap:
                 d = snap[0].to_dict()
                 d["id"] = snap[0].id
@@ -196,16 +169,9 @@ def get_all_students(class_id: str | None = None, limit: int = 200) -> list:
 
 def get_grades(student_id: str, limit: int | None = 100) -> list:
     try:
-        snap = (
-            db().collection("grades")
-            .where("studentId", "==", student_id)
-            .stream()
-        )
+        snap = db().collection("grades").where("studentId", "==", student_id).stream()
         grades = [{"id": g.id, **g.to_dict()} for g in snap]
-        grades.sort(
-            key=lambda x: (x.get("date", "") or "", x.get("id", "")),
-            reverse=True,
-        )
+        grades.sort(key=lambda x: (x.get("date", "") or "", x.get("id", "")), reverse=True)
         return grades[:limit] if limit else grades
     except Exception as e:
         log.error("get_grades xato: %s", e)
@@ -213,27 +179,17 @@ def get_grades(student_id: str, limit: int | None = 100) -> list:
 
 
 def get_grades_by_subject(student_id: str, subject: str) -> list:
-    return [
-        g for g in get_grades(student_id, limit=None)
-        if g.get("subject") == subject
-    ]
+    return [g for g in get_grades(student_id, limit=None) if g.get("subject") == subject]
 
 
 def get_recent_grades(student_id: str, days: int = 7) -> list:
     cutoff = (datetime.now(TASHKENT_TZ) - timedelta(days=days)).strftime("%Y-%m-%d")
-    return [
-        g for g in get_grades(student_id, limit=None)
-        if g.get("date", "") >= cutoff
-    ]
+    return [g for g in get_grades(student_id, limit=None) if g.get("date", "") >= cutoff]
 
 
 def get_subjects(student_id: str) -> list:
     try:
-        snap = (
-            db().collection("subjects")
-            .where("studentId", "==", student_id)
-            .stream()
-        )
+        snap = db().collection("subjects").where("studentId", "==", student_id).stream()
         return [{"id": s.id, **s.to_dict()} for s in snap]
     except Exception as e:
         log.error("get_subjects xato: %s", e)
@@ -252,20 +208,10 @@ def get_schedule(class_id: str) -> list:
 
         seen, out = set(), []
         for field in ("classId", "className"):
-            snap = (
-                client.collection("schedule")
-                .where(field, "==", class_id)
-                .stream()
-            )
+            snap = client.collection("schedule").where(field, "==", class_id).stream()
             for s in snap:
                 row = {"id": s.id, **s.to_dict()}
-                key = (
-                    row.get("dayOfWeek"),
-                    row.get("lessonNumber"),
-                    row.get("subject"),
-                    row.get("teacher"),
-                    row.get("startTime"),
-                )
+                key = (row.get("dayOfWeek"), row.get("lessonNumber"), row.get("subject"), row.get("teacher"), row.get("startTime"))
                 if key in seen:
                     continue
                 seen.add(key)
@@ -298,22 +244,9 @@ def _to_percent(g: dict) -> float | None:
 def calc_student_stats(student_id: str) -> dict:
     grades = get_grades(student_id, limit=None)
     if not grades:
-        return {
-            "count": 0,
-            "total": 0,
-            "scored": 0,
-            "avg": 0,
-            "best": 0,
-            "worst": 0,
-            "by_subject": {},
-            "by_type": {},
-            "bsb_avg": 0,
-            "chsb_avg": 0,
-        }
+        return {"count": 0, "total": 0, "scored": 0, "avg": 0, "best": 0, "worst": 0, "by_subject": {}, "by_type": {}, "bsb_avg": 0, "chsb_avg": 0}
 
-    scores = []
-    bsb_scores = []
-    chsb_scores = []
+    scores, bsb_scores, chsb_scores = [], [], []
     by_subject: dict = {}
     by_type: dict = {}
 
@@ -323,76 +256,47 @@ def calc_student_stats(student_id: str) -> dict:
             continue
         mt = g.get("markType", "—")
         by_type.setdefault(mt, []).append(s)
-
         mt_up = str(mt).upper()
         if "BSB" in mt_up:
             pct = _to_percent(g)
-            if pct is not None:
-                bsb_scores.append(pct)
+            if pct is not None: bsb_scores.append(pct)
         elif "CHSB" in mt_up:
             pct = _to_percent(g)
-            if pct is not None:
-                chsb_scores.append(pct)
+            if pct is not None: chsb_scores.append(pct)
         elif is_daily_mark(g):
             scores.append(s)
-            subj = g.get("subject", "—")
-            by_subject.setdefault(subj, []).append(s)
+            by_subject.setdefault(g.get("subject", "—"), []).append(s)
 
     avg = round(sum(scores) / len(scores), 2) if scores else 0
     bsb_avg = round(sum(bsb_scores) / len(bsb_scores), 1) if bsb_scores else 0
     chsb_avg = round(sum(chsb_scores) / len(chsb_scores), 1) if chsb_scores else 0
-    subj_avg = {k: round(sum(v) / len(v), 2) for k, v in by_subject.items()}
-    type_avg = {k: round(sum(v) / len(v), 1) for k, v in by_type.items()}
-
     return {
-        "count": len(scores),
-        "total": len(grades),
-        "scored": len(scores),
-        "avg": avg,
-        "best": max(scores) if scores else 0,
-        "worst": min(scores) if scores else 0,
-        "by_subject": subj_avg,
-        "by_type": type_avg,
-        "bsb_avg": bsb_avg,
-        "chsb_avg": chsb_avg,
+        "count": len(scores), "total": len(grades), "scored": len(scores),
+        "avg": avg, "best": max(scores) if scores else 0, "worst": min(scores) if scores else 0,
+        "by_subject": {k: round(sum(v) / len(v), 2) for k, v in by_subject.items()},
+        "by_type": {k: round(sum(v) / len(v), 1) for k, v in by_type.items()},
+        "bsb_avg": bsb_avg, "chsb_avg": chsb_avg,
     }
 
 
 def _load_quest_and_quiz_maps() -> tuple[dict, dict]:
     client = db()
-    quest_map = {}
+    quest_map, quiz_map = {}, {}
     try:
         for d in client.collection("student_quests").stream():
             quest_map[d.id] = d.to_dict()
-    except Exception as e:
-        log.warning("student_quests load xato: %s", e)
-
-    quiz_map = {}
+    except Exception:
+        pass
     try:
         for d in client.collection("quiz_results").stream():
             best = (d.to_dict() or {}).get("bestByTopic") or {}
-            quiz_map[d.id] = sum(
-                float(v.get("points") or 0) for v in best.values()
-            )
-    except Exception as e:
-        log.warning("quiz_results load xato: %s", e)
-
+            quiz_map[d.id] = sum(float(v.get("points") or 0) for v in best.values())
+    except Exception:
+        pass
     return quest_map, quiz_map
 
 
-def calc_complex_rating(
-    student_id: str,
-    quest_data: dict | None = None,
-    quiz_pts: float | None = None,
-) -> dict:
-    """
-    Yangi 5 qismli reyting formulasi (Sayt bilan 100% bir xil):
-    1) Kunlik o'rtacha * 10 (max 100)
-    2) BSB o'rtacha % * 0.5 (max 50)
-    3) CHSB o'rtacha % * 0.7 (max 70)
-    4) Topshiriqlar (Quests) ballari yig'indisi
-    5) Testlar (Quizzes) eng yaxshi natijalari yig'indisi
-    """
+def calc_complex_rating(student_id: str, quest_data: dict | None = None, quiz_pts: float | None = None) -> dict:
     stats = calc_student_stats(student_id)
     daily_points = round(stats["avg"] * 10, 1)
     bsb_points = round(stats["bsb_avg"] * 0.5, 1)
@@ -409,20 +313,11 @@ def calc_complex_rating(
         quiz_pts = sum(float(v.get("points") or 0) for v in best.values())
     quiz_points = round(float(quiz_pts), 1)
 
-    total_points = round(
-        daily_points + bsb_points + chsb_points + quest_points + quiz_points,
-        1,
-    )
-
     return {
-        "avg": stats["avg"],
-        "count": stats["count"],
-        "dailyPoints": daily_points,
-        "bsbPoints": bsb_points,
-        "chsbPoints": chsb_points,
-        "questPoints": quest_points,
-        "quizPoints": quiz_points,
-        "totalPoints": total_points,
+        "avg": stats["avg"], "count": stats["count"],
+        "dailyPoints": daily_points, "bsbPoints": bsb_points, "chsbPoints": chsb_points,
+        "questPoints": quest_points, "quizPoints": quiz_points,
+        "totalPoints": round(daily_points + bsb_points + chsb_points + quest_points + quiz_points, 1),
     }
 
 
@@ -435,24 +330,12 @@ def get_rating(class_id: str, evaluate: bool = False) -> list:
         if evaluate:
             try:
                 from bot.utils.quests import evaluate_quests
-
-                qstate = evaluate_quests(st, attempt_advance=False)
-                quest_map[sid] = qstate
+                quest_map[sid] = evaluate_quests(st, attempt_advance=False)
             except Exception:
                 pass
-        r = calc_complex_rating(
-            sid,
-            quest_map.get(sid, {}),
-            quiz_map.get(sid, 0.0),
-        )
-        result.append({
-            "id": sid,
-            "fullName": st.get("fullName", "—"),
-            **r,
-        })
-    result.sort(
-        key=lambda x: (-x["totalPoints"], -x["avg"], -x["count"], (x["fullName"] or ""))
-    )
+        r = calc_complex_rating(sid, quest_map.get(sid, {}), quiz_map.get(sid, 0.0))
+        result.append({"id": sid, "fullName": st.get("fullName", "—"), **r})
+    result.sort(key=lambda x: (-x["totalPoints"], -x["avg"], -x["count"], (x["fullName"] or "")))
     return result
 
 
@@ -464,6 +347,19 @@ def get_settings() -> dict:
     except Exception as e:
         log.error("get_settings xato: %s", e)
     return {}
+
+
+def is_holiday_active(cfg: dict | None = None) -> bool:
+    """Admin panelda belgilangan ta'til oralig'i hozir faolmi-yo'qligini tekshiradi."""
+    s = cfg if cfg is not None else get_settings()
+    if not s.get("holidayEnabled", True):
+        return False
+    start = str(s.get("holidayStart") or "").strip()
+    end = str(s.get("holidayEnd") or "").strip()
+    if not start or not end:
+        return False
+    today = datetime.now(TASHKENT_TZ).strftime("%Y-%m-%d")
+    return start <= today <= end
 
 
 def get_class_group_id(class_id: str) -> int | None:
@@ -478,8 +374,7 @@ def get_class_group_id(class_id: str) -> int | None:
 
 
 def week_start(dt=None) -> "datetime":
-    dt = dt or datetime.now(TASHKENT_TZ)
-    dt = dt.astimezone(TASHKENT_TZ)
+    dt = (dt or datetime.now(TASHKENT_TZ)).astimezone(TASHKENT_TZ)
     monday = dt - timedelta(days=dt.weekday())
     return monday.replace(hour=0, minute=0, second=0, microsecond=0)
 
@@ -488,34 +383,15 @@ def weekly_ranking(class_id: str, min_grades: int = 1) -> list:
     start = week_start().strftime("%Y-%m-%d")
     today = datetime.now(TASHKENT_TZ).strftime("%Y-%m-%d")
     quest_map, quiz_map = _load_quest_and_quiz_maps()
-
-    students = get_all_students(class_id)
     result = []
-    for st in students:
+    for st in get_all_students(class_id):
         sid = st["id"]
-        week_grades = [
-            g for g in get_grades(sid, limit=None)
-            if start <= g.get("date", "") <= today and is_daily_mark(g)
-        ]
+        week_grades = [g for g in get_grades(sid, limit=None) if start <= g.get("date", "") <= today and is_daily_mark(g)]
         if len(week_grades) < min_grades and not quiz_map.get(sid):
             continue
-        daily_avg = (
-            round(sum(g["score"] for g in week_grades) / len(week_grades), 2)
-            if week_grades else 0
-        )
-        week_score = round(
-            daily_avg * 10
-            + float((quest_map.get(sid) or {}).get("totalPoints") or 0) * 0.2
-            + float(quiz_map.get(sid) or 0) * 0.2,
-            1,
-        )
-        result.append({
-            "id": sid,
-            "fullName": st.get("fullName", "—"),
-            "avg": daily_avg,
-            "totalPoints": week_score,
-            "count": len(week_grades),
-        })
+        daily_avg = round(sum(g["score"] for g in week_grades) / len(week_grades), 2) if week_grades else 0
+        week_score = round(daily_avg * 10 + float((quest_map.get(sid) or {}).get("totalPoints") or 0) * 0.2 + float(quiz_map.get(sid) or 0) * 0.2, 1)
+        result.append({"id": sid, "fullName": st.get("fullName", "—"), "avg": daily_avg, "totalPoints": week_score, "count": len(week_grades)})
     result.sort(key=lambda x: (-x["totalPoints"], -x["avg"], -x["count"]))
     return result
 
@@ -539,20 +415,8 @@ def award_weekly_bonus(ranking: list) -> list:
             weeks = data.get("weeks", [])
             if any(w.get("week") == week_label for w in weeks):
                 continue
-            weeks.append({
-                "week": week_label,
-                "rank": i + 1,
-                "points": bonus,
-                "avg": r["avg"],
-            })
-            ref.set({
-                "studentId": r["id"],
-                "fullName": r["fullName"],
-                "month": month,
-                "points": data.get("points", 0) + bonus,
-                "weeks": weeks[-8:],
-                "updatedAt": datetime.now(timezone.utc),
-            }, merge=True)
+            weeks.append({"week": week_label, "rank": i + 1, "points": bonus, "avg": r["avg"]})
+            ref.set({"studentId": r["id"], "fullName": r["fullName"], "month": month, "points": data.get("points", 0) + bonus, "weeks": weeks[-8:], "updatedAt": datetime.now(timezone.utc)}, merge=True)
             awarded.append({**r, "rank": i + 1, "bonus": bonus})
         except Exception as e:
             log.error("award_weekly_bonus xato (%s): %s", r["id"], e)
@@ -562,11 +426,7 @@ def award_weekly_bonus(ranking: list) -> list:
 def get_monthly_points(month: str | None = None) -> list:
     month = month or datetime.now(TASHKENT_TZ).strftime("%Y-%m")
     try:
-        snap = (
-            db().collection("premium_points")
-            .where("month", "==", month)
-            .stream()
-        )
+        snap = db().collection("premium_points").where("month", "==", month).stream()
         rows = [{"id": d.id.rsplit("_", 1)[0], **d.to_dict()} for d in snap]
         rows.sort(key=lambda x: (-x.get("points", 0), x.get("fullName", "")))
         return rows
