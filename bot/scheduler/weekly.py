@@ -1,4 +1,4 @@
-"""Haftalik vazifalar — bonus ballar va haftalik hisobot."""
+"""Haftalik vazifalar — bonus ballar va haftalik hisobot (ta'tilda jadval to'xtaydi)."""
 
 import logging
 
@@ -6,7 +6,12 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from bot.config import ADMIN_TG_ID
-from bot.utils.db_helpers import award_weekly_bonus, get_settings, weekly_ranking
+from bot.utils.db_helpers import (
+    award_weekly_bonus,
+    get_settings,
+    is_holiday_active,
+    weekly_ranking,
+)
 from bot.utils.helpers import TASHKENT_TZ
 
 log = logging.getLogger(__name__)
@@ -21,12 +26,14 @@ def _get_bot():
 async def weekly_bonus_and_report():
     try:
         s = get_settings()
+        if is_holiday_active(s):
+            log.info("weekly_bonus o'tkazib yuborildi — ta'til rejimi")
+            return
         class_id = s.get("className", "9-A")
         group_id = s.get("classGroupId")
 
         ranking = weekly_ranking(class_id)
         if not ranking:
-            log.info("weekly_bonus: bu hafta faollik yo'q")
             return
 
         awarded = award_weekly_bonus(ranking)
@@ -62,6 +69,9 @@ async def weekly_bonus_and_report():
 async def monday_schedule():
     try:
         s = get_settings()
+        if is_holiday_active(s):
+            log.info("monday_schedule o'tkazib yuborildi — ta'til rejimi")
+            return
         gid = s.get("classGroupId")
         if not gid:
             return
@@ -96,16 +106,8 @@ def start():
     if _scheduler:
         return _scheduler
     _scheduler = AsyncIOScheduler(timezone=TASHKENT_TZ)
-    _scheduler.add_job(
-        monday_schedule,
-        CronTrigger(day_of_week="mon", hour=8, timezone=TASHKENT_TZ),
-        id="monday_schedule",
-    )
-    _scheduler.add_job(
-        weekly_bonus_and_report,
-        CronTrigger(day_of_week="sun", hour=20, timezone=TASHKENT_TZ),
-        id="weekly_bonus_and_report",
-    )
+    _scheduler.add_job(monday_schedule, CronTrigger(day_of_week="mon", hour=8, timezone=TASHKENT_TZ), id="monday_schedule")
+    _scheduler.add_job(weekly_bonus_and_report, CronTrigger(day_of_week="sun", hour=20, timezone=TASHKENT_TZ), id="weekly_bonus_and_report")
     _scheduler.start()
     return _scheduler
 
