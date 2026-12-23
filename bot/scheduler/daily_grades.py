@@ -1,4 +1,4 @@
-"""Kunlik baholar hisoboti + To'lov eslatmasi (har kuni 13:00 Toshkent)."""
+"""Kunlik baholar hisoboti + To'lov eslatmasi (ta'til paytida to'xtaydi)."""
 
 import asyncio
 import logging
@@ -14,6 +14,7 @@ from bot.utils.db_helpers import (
     get_grades,
     get_schedule,
     get_settings,
+    is_holiday_active,
     mark_bot_blocked,
 )
 from bot.utils.helpers import TASHKENT_TZ, format_score, lesson_num, now_tashkent, today_uz
@@ -132,6 +133,10 @@ def today_grades_text(st: dict, tg_id: int | None, title: str | None = None) -> 
 async def send_daily_grades():
     try:
         s = get_settings()
+        if is_holiday_active(s):
+            log.info("send_daily_grades o'tkazib yuborildi — ta'til rejimi faol")
+            return
+
         class_id = s.get("className", "9-A")
         day_name = today_uz()
         subjects = _subjects_for_day(class_id, day_name)
